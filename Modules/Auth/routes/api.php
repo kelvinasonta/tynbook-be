@@ -1,0 +1,36 @@
+<?php
+
+use Illuminate\Support\Facades\Route;
+use Modules\Auth\Http\Controllers\EmailVerificationController;
+use Modules\Auth\Http\Controllers\LoginController;
+use Modules\Auth\Http\Controllers\LogoutController;
+use Modules\Auth\Http\Controllers\MeController;
+use Modules\Auth\Http\Controllers\RegisterController;
+use Modules\Auth\Http\Controllers\SessionController;
+use Modules\Auth\Http\Controllers\SocialAuthController;
+use Modules\Auth\Http\Controllers\UpdateAccountController;
+use Modules\Auth\Http\Controllers\UpdateBusinessController;
+use Modules\Auth\Http\Controllers\UpdatePasswordController;
+
+// Public Auth (rate-limited)
+Route::middleware('throttle:15,1')->group(function (): void {
+    Route::post('/auth/register', RegisterController::class);
+    Route::post('/auth/login', LoginController::class);
+    Route::post('/auth/email/verify', [EmailVerificationController::class, 'verify']);
+    Route::post('/auth/email/resend', [EmailVerificationController::class, 'resend']);
+    Route::get('/auth/oauth/providers', [SocialAuthController::class, 'providers']);
+    Route::get('/auth/oauth/{provider}/redirect', [SocialAuthController::class, 'redirect']);
+    Route::get('/auth/oauth/{provider}/callback', [SocialAuthController::class, 'callback']);
+    Route::post('/auth/oauth/exchange', [SocialAuthController::class, 'exchange']);
+});
+
+// Protected Auth
+Route::middleware('auth:sanctum')->group(function (): void {
+    Route::get('/auth/me', MeController::class);
+    Route::put('/auth/account', UpdateAccountController::class);
+    Route::put('/auth/password', UpdatePasswordController::class);
+    Route::get('/auth/sessions', [SessionController::class, 'index']);
+    Route::delete('/auth/sessions/{tokenId}', [SessionController::class, 'destroy']);
+    Route::put('/auth/business', UpdateBusinessController::class);
+    Route::post('/auth/logout', LogoutController::class);
+});

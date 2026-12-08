@@ -56,3 +56,14 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+
+## License, Contributions & Security
+
+**Tynbook** is proprietary source-available software owned and operated by **Keviloq**. Public visibility of this repository does not grant permission to deploy, host, or use Tynbook in any production, commercial, or organizational setting.
+
+- **License:** You may view this code on GitHub and clone it strictly for private, local evaluation or Pull Request preparation under the terms of the [LICENSE](./LICENSE). All other uses and distributions are prohibited.
+- **Contributions:** By submitting an issue, suggestion, or Pull Request, you agree to the inbound commercial license grant in [CONTRIBUTING.md](./CONTRIBUTING.md).
+- **Security:** Do not open public issues for security vulnerabilities. Report them privately in accordance with [SECURITY.md](./SECURITY.md).
+
+
