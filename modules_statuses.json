@@ -1,0 +1,15 @@
+{
+    "Invoicing": true,
+    "Shared": true,
+    "Auth": true,
+    "Workspace": true,
+    "Subscription": true,
+    "Notifications": true,
+    "Payments": true,
+    "Customers": true,
+    "Documents": true,
+    "Operations": false,
+    "Finance": true,
+    "Inventory": false,
+    "Crm": false
+}
