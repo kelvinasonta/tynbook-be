@@ -1,0 +1,20 @@
+<?php
+
+return [
+    'invoicing' => (bool) env('FEATURE_INVOICING', true),
+    'payments' => (bool) env('FEATURE_PAYMENTS', true),
+    'customers' => (bool) env('FEATURE_CUSTOMERS', true),
+    'documents' => (bool) env('FEATURE_DOCUMENTS', true),
+    'notifications' => (bool) env('FEATURE_NOTIFICATIONS', true),
+    'subscription' => (bool) env('FEATURE_SUBSCRIPTION', true),
+
+    // Flagged off for Invoice MVP
+    'finance' => (bool) env('FEATURE_FINANCE', false),
+    'operations' => (bool) env('FEATURE_OPERATIONS', false),
+    'inventory' => (bool) env('FEATURE_INVENTORY', false),
+    'crm' => (bool) env('FEATURE_CRM', false),
+    'payroll' => (bool) env('FEATURE_PAYROLL', false),
+    'projects' => (bool) env('FEATURE_PROJECTS', false),
+    'workflows' => (bool) env('FEATURE_WORKFLOWS', false),
+    'bi' => (bool) env('FEATURE_BI', false),
+];
