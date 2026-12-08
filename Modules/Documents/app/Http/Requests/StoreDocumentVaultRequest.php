@@ -1,0 +1,28 @@
+<?php
+
+namespace Modules\Documents\Http\Requests;
+
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreDocumentVaultRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @return array<string, ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'file' => ['required', 'file', 'mimes:pdf,png,jpg,jpeg,webp,csv,xlsx,docx,txt', 'max:10240'],
+            'title' => ['nullable', 'string', 'max:180'],
+            'folder' => ['nullable', 'string', 'max:64', 'regex:/^[a-zA-Z0-9_\-\s]+$/'],
+            'entity_type' => ['nullable', 'string', 'max:48'],
+            'entity_id' => ['nullable', 'integer', 'min:1'],
+        ];
+    }
+}
