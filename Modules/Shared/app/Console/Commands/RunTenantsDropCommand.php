@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class RunTenantsDropCommand extends Command
 {
-    protected $signature = 'collectng:tenants-drop {business_id : Business ID whose isolated tenant schema will be dropped} {--force : Skip confirmation}';
+    protected $signature = 'tynbook:tenants-drop {business_id : Business ID whose isolated tenant schema will be dropped} {--force : Skip confirmation}';
 
     protected $description = 'Drop isolated tenant schema/tables when archiving or deleting a company';
 

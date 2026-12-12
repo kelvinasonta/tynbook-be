@@ -17,10 +17,27 @@ final class Money
 
     public static function formatNaira(int $kobo): string
     {
-        [$negative, $whole, $frac] = self::splitKoboString($kobo);
+        return self::formatCurrency($kobo, 'NGN');
+    }
+
+    public static function formatCurrency(int $minorUnits, ?string $currencyCode = 'NGN'): string
+    {
+        $code = strtoupper(trim((string) ($currencyCode ?: 'NGN')));
+        $symbol = match ($code) {
+            'NGN' => '₦',
+            'USD' => '$',
+            'GBP' => '£',
+            'EUR' => '€',
+            'KES' => 'KSh ',
+            'GHS' => 'GH₵',
+            'ZAR' => 'R',
+            default => $code.' ',
+        };
+
+        [$negative, $whole, $frac] = self::splitKoboString($minorUnits);
         $grouped = strrev(implode(',', str_split(strrev($whole), 3)));
 
-        return ($negative ? '-₦' : '₦').$grouped.'.'.$frac;
+        return ($negative ? '-' : '').$symbol.$grouped.'.'.$frac;
     }
 
     public static function formatDecimal(int $kobo): string

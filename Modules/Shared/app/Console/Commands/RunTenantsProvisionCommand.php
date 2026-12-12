@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class RunTenantsProvisionCommand extends Command
 {
-    protected $signature = 'collectng:tenants-provision {--business= : Specific business ID to provision}';
+    protected $signature = 'tynbook:tenants-provision {--business= : Specific business ID to provision}';
 
     protected $description = 'Provision isolated database schemas/tables for CollectNG companies';
 
