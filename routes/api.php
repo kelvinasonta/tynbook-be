@@ -18,13 +18,13 @@ Route::middleware('throttle:60,1')->group(function (): void {
 });
 
 // Core Protected Tenant Summary (all domain APIs live under Modules/*/routes/api.php)
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/dashboard', DashboardSummaryController::class);
 });
 
 // Super Admin Control Panel API
 Route::prefix('admin')
-    ->middleware(['auth:sanctum', 'super_admin'])
+    ->middleware(['auth:sanctum', 'verified_api', 'super_admin'])
     ->group(function (): void {
         Route::get('/analytics', [AdminDashboardController::class, 'analytics']);
         Route::get('/audit-logs', [AdminDashboardController::class, 'auditLogs']);
