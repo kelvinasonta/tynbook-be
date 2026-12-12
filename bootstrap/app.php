@@ -11,6 +11,9 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -46,6 +49,37 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn(Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        $exceptions->reportable(function (Throwable $e): void {
+            $webhookUrl = trim((string) env('ERROR_ALERT_WEBHOOK_URL', ''));
+            if ($webhookUrl === '' || app()->runningUnitTests()) {
+                return;
+            }
+            if ($e instanceof HttpExceptionInterface && $e->getStatusCode() < 500) {
+                return;
+            }
+
+            // Deduplicate identical errors for 5 minutes so alert channels aren't flooded
+            $fingerprint = 'err_alert:'.md5($e::class.'|'.$e->getFile().'|'.$e->getLine());
+            if (! Cache::add($fingerprint, 1, 300)) {
+                return;
+            }
+
+            try {
+                Http::timeout(3)->post($webhookUrl, [
+                    'text' => sprintf(
+                        '[%s] %s: %s (%s:%d)',
+                        strtoupper((string) config('app.env', 'production')),
+                        $e::class,
+                        mb_substr($e->getMessage(), 0, 240),
+                        basename($e->getFile()),
+                        $e->getLine(),
+                    ),
+                ]);
+            } catch (Throwable) {
+                // Never let alerting break exception handling
+            }
+        });
 
         $exceptions->render(function (QueryException $e, Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
