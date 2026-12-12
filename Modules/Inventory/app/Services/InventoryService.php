@@ -85,12 +85,13 @@ class InventoryService
 
         return Supplier::query()
             ->when($search !== '', function ($query) use ($search): void {
-                $escaped = SecurityHelpers::escapeLike($search);
-                $query->where(function ($sub) use ($escaped): void {
-                    $sub->where('name', 'like', "%{$escaped}%")
-                        ->orWhere('contact_name', 'like', "%{$escaped}%")
-                        ->orWhere('email', 'like', "%{$escaped}%")
-                        ->orWhere('phone', 'like', "%{$escaped}%");
+                $escaped = SecurityHelpers::escapeLike(mb_strtolower($search, 'UTF-8'), '!');
+                $pattern = "%{$escaped}%";
+                $query->where(function ($sub) use ($pattern): void {
+                    $sub->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(contact_name) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(phone) LIKE ? ESCAPE '!'", [$pattern]);
                 });
             })
             ->orderBy('name')
@@ -120,11 +121,12 @@ class InventoryService
             ->when($activeOnly, fn ($q) => $q->where('is_active', true))
             ->when($lowStock, fn ($q) => $q->whereColumn('quantity_on_hand', '<=', 'reorder_level'))
             ->when($search !== '', function ($query) use ($search): void {
-                $escaped = SecurityHelpers::escapeLike($search);
-                $query->where(function ($sub) use ($escaped): void {
-                    $sub->where('name', 'like', "%{$escaped}%")
-                        ->orWhere('sku', 'like', "%{$escaped}%")
-                        ->orWhere('barcode', 'like', "%{$escaped}%");
+                $escaped = SecurityHelpers::escapeLike(mb_strtolower($search, 'UTF-8'), '!');
+                $pattern = "%{$escaped}%";
+                $query->where(function ($sub) use ($pattern): void {
+                    $sub->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(sku) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(barcode) LIKE ? ESCAPE '!'", [$pattern]);
                 });
             })
             ->orderBy('name')

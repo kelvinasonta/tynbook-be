@@ -116,15 +116,21 @@ class InventoryCostingService
         ?int $lotId = null,
     ): array {
         $qty = round($qty, 2);
+        if ($qty <= 0) {
+            throw new \InvalidArgumentException('Inbound quantity must be greater than zero.');
+        }
+
         $balance = $this->getOrCreateBalance($item, $warehouseId, $binId);
 
-        $oldQty = max(0.0, (float) $balance->quantity_on_hand);
+        $actualOldQty = (float) $balance->quantity_on_hand;
+        $wacBaseQty = max(0.0, $actualOldQty);
         $oldAvgCost = (int) ($balance->average_cost_kobo ?: $item->unit_cost_kobo);
         $effectiveUnitCost = $baseUnitCostKobo + $landedCostPerUnitKobo;
 
-        $newQty = round($oldQty + $qty, 2);
-        $newAvgCost = $newQty > 0
-            ? (int) round((($oldQty * $oldAvgCost) + ($qty * $effectiveUnitCost)) / $newQty)
+        $newQty = round($actualOldQty + $qty, 2);
+        $wacDenom = round($wacBaseQty + $qty, 2);
+        $newAvgCost = $wacDenom > 0
+            ? (int) round((($wacBaseQty * $oldAvgCost) + ($qty * $effectiveUnitCost)) / $wacDenom)
             : $effectiveUnitCost;
 
         $balance->forceFill([
@@ -192,6 +198,10 @@ class InventoryCostingService
         bool $allowNegative = false,
     ): array {
         $qty = round($qty, 2);
+        if ($qty <= 0) {
+            throw new \InvalidArgumentException('Outbound quantity must be greater than zero.');
+        }
+
         $balance = $this->getOrCreateBalance($item, $warehouseId, $binId);
 
         $newQty = round((float) $balance->quantity_on_hand - $qty, 2);

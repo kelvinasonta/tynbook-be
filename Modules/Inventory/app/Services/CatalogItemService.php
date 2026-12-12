@@ -4,6 +4,7 @@ namespace Modules\Inventory\Services;
 
 use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\CatalogItem;
+use Modules\Shared\Support\SecurityHelpers;
 use Illuminate\Database\Eloquent\Collection;
 
 class CatalogItemService
@@ -19,10 +20,12 @@ class CatalogItemService
             ->when($activeOnly, fn ($q) => $q->where('is_active', true))
             ->when($type && in_array($type, [CatalogItem::TYPE_PRODUCT, CatalogItem::TYPE_SERVICE], true), fn ($q) => $q->where('type', $type))
             ->when($search !== '', function ($q) use ($search) {
-                $q->where(function ($sub) use ($search) {
-                    $sub->where('name', 'like', "%{$search}%")
-                        ->orWhere('sku', 'like', "%{$search}%")
-                        ->orWhere('description', 'like', "%{$search}%");
+                $escaped = SecurityHelpers::escapeLike(mb_strtolower($search, 'UTF-8'), '!');
+                $pattern = "%{$escaped}%";
+                $q->where(function ($sub) use ($pattern) {
+                    $sub->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(sku) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(description) LIKE ? ESCAPE '!'", [$pattern]);
                 });
             })
             ->orderByDesc('is_active')

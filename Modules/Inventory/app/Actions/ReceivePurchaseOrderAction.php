@@ -244,7 +244,7 @@ class ReceivePurchaseOrderAction
             );
 
             $expense = null;
-            if ($recordExpense) {
+            if ($recordExpense && ! $po->expense_id) {
                 $expense = Expense::create([
                     'expense_number' => $this->inventoryService->generateUniqueExpenseNumber(),
                     'title' => "Inventory Purchase ({$po->po_number})",

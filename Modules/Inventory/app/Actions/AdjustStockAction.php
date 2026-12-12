@@ -40,59 +40,63 @@ class AdjustStockAction
 
         $allowNegative = (bool) ($validated['allow_negative'] ?? false);
 
-        $result = DB::connection('tenant')->transaction(function () use ($itemId, $delta, $allowNegative, $validated, $actor): array {
-            $item = InventoryItem::whereKey($itemId)->lockForUpdate()->first();
-            if (! $item) {
-                abort(404, 'Inventory item not found.');
-            }
+        try {
+            $result = DB::connection('tenant')->transaction(function () use ($itemId, $delta, $allowNegative, $validated, $actor): array {
+                $item = InventoryItem::whereKey($itemId)->lockForUpdate()->first();
+                if (! $item) {
+                    abort(404, 'Inventory item not found.');
+                }
 
-            $warehouseId = (int) ($validated['warehouse_id'] ?? $item->warehouse_id);
-            $binId = isset($validated['bin_id']) ? (int) $validated['bin_id'] : null;
-            $reasonCode = $validated['reason_code'] ?? ($delta > 0 ? 'found' : 'shrinkage');
-            $reason = $validated['reason'] ?? 'Manual stock adjustment';
-            $movementType = $validated['movement_type'] ?? 'adjustment';
-            $unitCostKobo = (int) ($validated['unit_cost_kobo'] ?? $item->unit_cost_kobo);
+                $warehouseId = (int) ($validated['warehouse_id'] ?? $item->warehouse_id);
+                $binId = isset($validated['bin_id']) ? (int) $validated['bin_id'] : null;
+                $reasonCode = $validated['reason_code'] ?? ($delta > 0 ? 'found' : 'shrinkage');
+                $reason = $validated['reason'] ?? 'Manual stock adjustment';
+                $movementType = $validated['movement_type'] ?? 'adjustment';
+                $unitCostKobo = (int) ($validated['unit_cost_kobo'] ?? $item->unit_cost_kobo);
 
-            $lotId = null;
-            if (! empty($validated['lot_number'])) {
-                $lot = InventoryLot::firstOrCreate(
-                    [
-                        'inventory_item_id' => $item->id,
-                        'warehouse_id' => $warehouseId,
-                        'lot_number' => trim((string) $validated['lot_number']),
-                    ],
-                    [
-                        'bin_id' => $binId,
-                        'quantity_on_hand' => 0,
-                        'quantity_committed' => 0,
-                        'expires_at' => $validated['expires_at'] ?? null,
-                        'unit_cost_kobo' => $unitCostKobo,
-                    ]
-                );
-                $lot->forceFill([
-                    'quantity_on_hand' => max(0, round((float) $lot->quantity_on_hand + $delta, 2)),
-                ])->save();
-                $lotId = $lot->id;
-            }
+                $lotId = null;
+                if (! empty($validated['lot_number'])) {
+                    $lot = InventoryLot::firstOrCreate(
+                        [
+                            'inventory_item_id' => $item->id,
+                            'warehouse_id' => $warehouseId,
+                            'lot_number' => trim((string) $validated['lot_number']),
+                        ],
+                        [
+                            'bin_id' => $binId,
+                            'quantity_on_hand' => 0,
+                            'quantity_committed' => 0,
+                            'expires_at' => $validated['expires_at'] ?? null,
+                            'unit_cost_kobo' => $unitCostKobo,
+                        ]
+                    );
+                    $nextLotQty = round((float) $lot->quantity_on_hand + $delta, 2);
+                    if ($nextLotQty < 0 && ! $allowNegative) {
+                        throw new \InvalidArgumentException('Insufficient lot stock on hand. Adjustment would result in negative lot inventory.');
+                    }
+                    $lot->forceFill([
+                        'quantity_on_hand' => max(0, $nextLotQty),
+                    ])->save();
+                    $lotId = $lot->id;
+                }
 
-            if ($delta > 0) {
-                $res = $this->costing->recordInbound(
-                    item: $item,
-                    warehouseId: $warehouseId,
-                    qty: $delta,
-                    baseUnitCostKobo: $unitCostKobo,
-                    landedCostPerUnitKobo: 0,
-                    movementType: $movementType,
-                    reasonCode: $reasonCode,
-                    reason: $reason,
-                    referenceType: $validated['reference_type'] ?? null,
-                    referenceId: $validated['reference_id'] ?? null,
-                    userId: $actor->id,
-                    binId: $binId,
-                    lotId: $lotId,
-                );
-            } else {
-                try {
+                if ($delta > 0) {
+                    $res = $this->costing->recordInbound(
+                        item: $item,
+                        warehouseId: $warehouseId,
+                        qty: $delta,
+                        baseUnitCostKobo: $unitCostKobo,
+                        landedCostPerUnitKobo: 0,
+                        movementType: $movementType,
+                        reasonCode: $reasonCode,
+                        reason: $reason,
+                        referenceType: $validated['reference_type'] ?? null,
+                        referenceId: $validated['reference_id'] ?? null,
+                        userId: $actor->id,
+                        binId: $binId,
+                        lotId: $lotId,
+                    );
+                } else {
                     $res = $this->costing->recordOutbound(
                         item: $item,
                         warehouseId: $warehouseId,
@@ -108,21 +112,24 @@ class AdjustStockAction
                         releaseCommitted: false,
                         allowNegative: $allowNegative,
                     );
-                } catch (\InvalidArgumentException $e) {
-                    return [
-                        'error' => 'Insufficient stock on hand. Adjustment would result in negative inventory.',
-                        'item' => $item,
-                        'movement' => null,
-                    ];
                 }
-            }
 
+                return [
+                    'error' => null,
+                    'item' => $item->fresh(['warehouse:id,name,code', 'balances.warehouse:id,name,code']),
+                    'movement' => $res['movement'],
+                ];
+            });
+        } catch (\InvalidArgumentException $e) {
             return [
-                'error' => null,
-                'item' => $item->fresh(['warehouse:id,name,code', 'balances.warehouse:id,name,code']),
-                'movement' => $res['movement'],
+                'error' => str_contains($e->getMessage(), 'lot stock')
+                    ? $e->getMessage()
+                    : 'Insufficient stock on hand. Adjustment would result in negative inventory.',
+                'item' => null,
+                'movement' => null,
+                'low_stock_triggered' => false,
             ];
-        });
+        }
 
         if ($result['error'] !== null) {
             return [
