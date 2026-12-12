@@ -4,7 +4,6 @@ namespace Modules\Auth\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Auth;
 use Modules\Auth\Services\LoginService;
 use Modules\Auth\Services\AuthService;
 use Modules\Auth\Data\LoginData;
