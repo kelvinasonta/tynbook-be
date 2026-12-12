@@ -2,6 +2,7 @@
 
 namespace Modules\Finance\Providers;
 
+use Modules\Finance\Console\Commands\RunRecurringBillsCommand;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
 
@@ -22,7 +23,9 @@ class FinanceServiceProvider extends ModuleServiceProvider
      *
      * @var string[]
      */
-    // protected array $commands = [];
+    protected array $commands = [
+        RunRecurringBillsCommand::class,
+    ];
 
     /**
      * Provider classes to register.

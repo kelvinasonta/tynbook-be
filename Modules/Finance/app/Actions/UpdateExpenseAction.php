@@ -103,6 +103,15 @@ class UpdateExpenseAction
                 }
             }
 
+            if (array_key_exists('due_date', $updates) && $updates['due_date'] !== null) {
+                $effectiveExpenseDate = $updates['expense_date'] ?? $locked->expense_date;
+                if ($effectiveExpenseDate) {
+                    $expDate = \Carbon\Carbon::parse((string) $effectiveExpenseDate)->startOfDay();
+                    $dueDate = \Carbon\Carbon::parse((string) $updates['due_date'])->startOfDay();
+                    abort_if($dueDate->lt($expDate), 422, 'Due date cannot be earlier than the bill/expense date.');
+                }
+            }
+
             if ($submitForApproval) {
                 $updates['status'] = Expense::STATUS_PENDING;
             } elseif ($locked->status === Expense::STATUS_REJECTED) {

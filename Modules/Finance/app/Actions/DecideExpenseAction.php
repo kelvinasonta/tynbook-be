@@ -107,15 +107,19 @@ class DecideExpenseAction
                 default => 'Rejected',
             };
 
+            $isBill = ($expense->entry_type ?? 'expense') === 'bill';
+            $entityLabel = $isBill ? 'Bill' : 'Expense';
+            $targetRoute = $isBill ? '/bills' : '/expenses';
+
             $this->notifications->notify(
                 $business,
                 "expense.{$targetStatus}",
-                "Expense {$statusLabel}: {$expense->expense_number}",
-                "{$expense->title} (".Money::formatNaira($expense->amount_kobo).") was marked {$statusLabel}.",
+                "{$entityLabel} {$statusLabel}: {$expense->expense_number}",
+                "{$expense->title} (".Money::formatCurrency($expense->amount_kobo, $business->currency ?? 'NGN').") was marked {$statusLabel}.",
                 (int) $expense->created_by,
                 $actor->id,
                 $targetStatus === Expense::STATUS_REJECTED ? 'warning' : 'success',
-                '/finance',
+                $targetRoute,
                 'expense',
                 $expense->id,
                 [
