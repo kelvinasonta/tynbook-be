@@ -38,11 +38,28 @@ abstract class DomainException extends RuntimeException
     {
         $level = $this->statusCode >= 500 ? 'error' : 'warning';
 
+        $sensitiveKeys = [
+            'verification_token',
+            'token',
+            'password',
+            'secret',
+            'api_key',
+            'access_token',
+            'refresh_token',
+        ];
+
+        $sanitizedMeta = $this->meta;
+        foreach ($sensitiveKeys as $key) {
+            if (array_key_exists($key, $sanitizedMeta)) {
+                $sanitizedMeta[$key] = '[REDACTED]';
+            }
+        }
+
         Log::{$level}($this->getMessage(), [
             'exception' => static::class,
             'error_code' => $this->errorCode,
             'status_code' => $this->statusCode,
-            'meta' => $this->meta,
+            'meta' => $sanitizedMeta,
         ]);
     }
 
