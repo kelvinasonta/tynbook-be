@@ -30,16 +30,18 @@ class CreateCustomerAction
             'portal_enabled' => $validated['portal_enabled'] ?? true,
         ]);
 
+        $displayName = $customer->name ?: $customer->company_name;
+
         $this->workflows->trigger($business, 'customer.created', [
             'entity_type' => 'customer',
             'entity_id' => $customer->id,
-            'customer_name' => $customer->company_name ?: $customer->name,
+            'customer_name' => $displayName,
             'recipient_email' => $customer->email,
         ], $actor);
 
         $this->notifications->pulse($business, 'customer.created', [
             'customer_id' => $customer->id,
-            'name' => $customer->company_name ?: $customer->name,
+            'name' => $displayName,
         ]);
 
         return $customer;

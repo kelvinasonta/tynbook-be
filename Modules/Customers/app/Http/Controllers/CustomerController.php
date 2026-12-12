@@ -80,10 +80,18 @@ class CustomerController extends Controller
         );
     }
 
-    public function import(ImportCustomersRequest $request, ImportCustomersAction $action): JsonResponse
+    public function import(ImportCustomersRequest $request, ImportCustomersAction $action, EntitlementService $entitlements): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'customers.create');
+
+        if (! $entitlements->canCreateCustomer($business)) {
+            return response()->json([
+                'code' => 'plan_upgrade_required',
+                'required_plan' => 'business',
+                'message' => 'Starter plan is limited to 50 customers. Upgrade to Business for unlimited customers.',
+            ], 402);
+        }
 
         $rawMap = $request->validated('field_map');
         $fieldMap = is_string($rawMap) && $rawMap !== '' ? json_decode($rawMap, true) : null;
