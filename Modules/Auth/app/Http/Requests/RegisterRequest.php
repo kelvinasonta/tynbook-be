@@ -32,9 +32,6 @@ class RegisterRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:32'],
             'currency' => ['nullable', 'in:NGN,USD,GBP,EUR,GHS,KES'],
             'timezone' => ['nullable', 'string', 'max:64'],
-            'bank_name' => ['nullable', 'string', 'max:120'],
-            'account_number' => ['nullable', 'string', 'max:20'],
-            'account_name' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

@@ -7,7 +7,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\PersonalAccessToken;
+use Modules\Notifications\Mail\PasswordChangedMail;
+use Throwable;
 
 class UpdatePasswordController extends Controller
 {
@@ -40,6 +44,21 @@ class UpdatePasswordController extends Controller
                     ->where('id', '!=', $currentSessionId)
                     ->delete();
             }
+        }
+
+        try {
+            $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:5173'), '/');
+            Mail::to($user->email)->queue(new PasswordChangedMail(
+                $user,
+                now()->utc()->format('M j, Y \a\t H:i \U\T\C'),
+                (string) ($request->ip() ?? 'unknown'),
+                $frontendBase.'/forgot-password',
+            ));
+        } catch (Throwable $e) {
+            Log::warning('Password change confirmation email failed', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
         }
 
         return response()->json(['message' => 'Password updated successfully.']);
