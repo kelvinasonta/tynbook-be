@@ -140,14 +140,17 @@ class DataExportOwnershipAndAuditTest extends TestCase
             'email' => 'bola@auditco.ng',
             'password' => 'password123',
             'business_name' => 'AuditCo Nigeria Ltd',
-            'bank_name' => 'GTBank',
-            'account_number' => '0123456789',
         ])->assertCreated();
 
         $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
         $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
         $owner->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();
-        $business->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();
+        $business->forceFill([
+            'plan' => 'growth',
+            'subscription_status' => 'active',
+            'bank_name' => 'GTBank',
+            'account_number' => '0123456789',
+        ])->save();
 
         Sanctum::actingAs($owner);
 

@@ -64,7 +64,7 @@ class EmailSystemTest extends TestCase
 
         // 6. System Mailable resolves from DB email_templates
         $mailable = new EmailVerificationMail($user, '123456', 'https://collect.ng/verify');
-        $this->assertSame('Verify your CollectNG email address', $mailable->envelope()->subject);
+        $this->assertSame('Verify your TynBook email address', $mailable->envelope()->subject);
     }
 
     public function test_personal_and_promotional_mail_send_and_log(): void

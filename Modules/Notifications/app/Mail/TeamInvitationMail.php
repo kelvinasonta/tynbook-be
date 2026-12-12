@@ -37,7 +37,7 @@ class TeamInvitationMail extends Mailable
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => $this->invitation->business?->name ?? 'CollectNG',
+                'brandName' => $this->invitation->business?->name ?? 'TynBook',
             ],
         );
     }
@@ -49,13 +49,13 @@ class TeamInvitationMail extends Mailable
     {
         $invitee = trim(($this->invitation->first_name ?? '').' '.($this->invitation->last_name ?? ''));
         if ($invitee === '') {
-            $invitee = $this->invitation->email;
+            $invitee = trim((string) ($this->invitation->name ?? '')) ?: $this->invitation->email;
         }
 
         return app(EmailTemplateService::class)->render('team_invitation', [
             'invitee_name' => $invitee,
             'inviter_name' => $this->invitation->inviter?->name ?? 'The organization owner',
-            'business_name' => $this->invitation->business?->name ?? 'CollectNG',
+            'business_name' => $this->invitation->business?->name ?? 'TynBook',
             'role_name' => $this->invitation->role ?? 'member',
             'accept_url' => $this->acceptUrl,
             'expires_at' => $this->invitation->expires_at?->format('d M Y') ?? '',

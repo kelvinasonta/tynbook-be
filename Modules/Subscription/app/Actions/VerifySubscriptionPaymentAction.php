@@ -5,6 +5,7 @@ namespace Modules\Subscription\Actions;
 use Modules\Workspace\Models\Business;
 use Modules\Subscription\Models\SubscriptionPayment;
 use Modules\Auth\Models\User;
+use Modules\Payments\Services\PaymentGatewayManager;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Subscription\Services\EntitlementService;
 use Modules\Payments\Services\PaystackService;
@@ -16,6 +17,7 @@ class VerifySubscriptionPaymentAction
 {
     public function __construct(
         private readonly PaystackService $paystack,
+        private readonly PaymentGatewayManager $gateways,
         private readonly EntitlementService $entitlements,
         private readonly AuditLogger $audit,
     ) {}
@@ -35,32 +37,41 @@ class VerifySubscriptionPaymentAction
             ]);
         }
 
+        $providerKey = in_array($subPayment->provider, PaymentGatewayManager::SUPPORTED_PROVIDERS, true)
+            ? $subPayment->provider
+            : PaymentGatewayManager::PROVIDER_PAYSTACK;
+        $gateway = $this->gateways->resolve($providerKey);
+        $providerRef = is_array($subPayment->metadata) && isset($subPayment->metadata['provider_reference'])
+            ? (string) $subPayment->metadata['provider_reference']
+            : null;
+
         try {
-            $data = $this->paystack->verifyTransaction($subPayment->reference);
+            $verified = $gateway->verifyTransaction($subPayment->reference, $providerRef);
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 502);
         }
 
-        $txStatus = (string) ($data['status'] ?? '');
-        $txAmount = (int) ($data['amount'] ?? 0);
-        $txCurrency = strtoupper((string) ($data['currency'] ?? 'NGN'));
+        $txStatus = $verified['status'];
+        $txAmount = $verified['amount_kobo'];
+        $txCurrency = $verified['currency'];
 
         if ($txStatus !== 'success' || $txAmount < $subPayment->amount_kobo || $txCurrency !== 'NGN') {
-            if (in_array($txStatus, ['failed', 'abandoned', 'reversed'], true)) {
+            if ($txStatus === 'failed') {
                 $subPayment->update([
                     'status' => SubscriptionPayment::STATUS_FAILED,
-                    'failure_reason' => Str::limit((string) ($data['gateway_response'] ?? $txStatus), 250, ''),
+                    'failure_reason' => Str::limit($verified['gateway_response'] ?: $txStatus, 250, ''),
                 ]);
             }
 
             return response()->json([
-                'message' => 'Paystack transaction has not been confirmed for the full plan amount.',
+                'message' => "{$gateway->label()} transaction has not been confirmed for the full plan amount.",
             ], 422);
         }
 
-        $updatedBusiness = $this->paystack->activateSubscriptionPayment($subPayment, $data);
+        $updatedBusiness = $this->paystack->activateSubscriptionPayment($subPayment, $verified['raw']);
 
         $this->audit->log($updatedBusiness, $actor, 'subscription.activated', $subPayment, [
+            'provider' => $gateway->key(),
             'plan' => $subPayment->plan,
             'amount_kobo' => $subPayment->amount_kobo,
             'reference' => $subPayment->reference,
@@ -68,6 +79,7 @@ class VerifySubscriptionPaymentAction
 
         return response()->json([
             'status' => 'confirmed',
+            'provider' => $gateway->key(),
             'business' => $updatedBusiness,
             'usage' => $this->entitlements->usageSummary($updatedBusiness),
             'subscription_payment' => $subPayment->fresh(),

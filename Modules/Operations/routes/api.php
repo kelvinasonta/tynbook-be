@@ -21,7 +21,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::delete('/operations/projects/{projectId}/members/{userId}', [ProjectManagementController::class, 'removeMember']);
     Route::post('/operations/projects/{projectId}/milestones', [ProjectManagementController::class, 'storeMilestone']);
     Route::patch('/operations/projects/{projectId}/milestones/{milestoneId}', [ProjectManagementController::class, 'updateMilestone']);
+    Route::delete('/operations/projects/{projectId}/milestones/{milestoneId}', [ProjectManagementController::class, 'destroyMilestone']);
     Route::post('/operations/projects/{projectId}/time-logs', [ProjectManagementController::class, 'storeTimeLog']);
+    Route::delete('/operations/projects/{projectId}/time-logs/{timeLogId}', [ProjectManagementController::class, 'destroyTimeLog']);
     Route::post('/operations/projects/{projectId}/comments', [ProjectManagementController::class, 'storeComment']);
     Route::get('/operations/projects/{projectId}/export/time-logs', [ProjectManagementController::class, 'exportTimeLogs']);
     Route::get('/operations/projects/{projectId}/export/members', [ProjectManagementController::class, 'exportMembers']);
@@ -40,6 +42,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/operations/tasks', [OperationsController::class, 'listTasks']);
     Route::post('/operations/tasks', [OperationsController::class, 'storeTask']);
     Route::patch('/operations/tasks/{taskId}', [OperationsController::class, 'updateTask']);
+    Route::delete('/operations/tasks/{taskId}', [OperationsController::class, 'destroyTask']);
     Route::get('/operations/approvals', [OperationsController::class, 'listApprovals']);
     Route::post('/operations/approvals', [OperationsController::class, 'storeApproval']);
     Route::post('/operations/approvals/{id}/decide', [OperationsController::class, 'decideApproval']);

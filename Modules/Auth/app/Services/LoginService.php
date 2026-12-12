@@ -1,55 +1,60 @@
 <?php
 
-namespace Modules\Auth\Services;
+namespace Modules\Auth\Actions;
 
-use Modules\Auth\Actions\LoginAction;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Modules\Auth\Data\LoginData;
-use Modules\Shared\Data\RequestContextData;
-use Modules\Shared\Services\AuditLogger;
-use Modules\Shared\Services\FeatureFlagService;
-use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
+use Modules\Auth\Exceptions\AccountSuspended;
+use Modules\Auth\Exceptions\InvalidCredentials;
+use Modules\Auth\Exceptions\TooManyLoginAttempts;
 use Modules\Auth\Models\User;
+use Modules\Shared\Data\RequestContextData;
 
-class LoginService
+class LoginAction
 {
     public function __construct(
-        private readonly LoginAction $loginAction,
-        private readonly AuditLogger $auditLogger,
-        private readonly FeatureFlagService $featureFlags,
+        private readonly LoginAttemptAction $loginAttemptAction,
     ) {}
 
-    public function handle(LoginData $data, RequestContextData $context): array
-    {
-        $user = $this->loginAction->execute($data, $context);
+    public function execute(
+        LoginData $data,
+        RequestContextData $context = new RequestContextData(),
+    ): User {
+        $throttleKey = Str::transliterate(Str::lower($data->email) . '|' . ($context->ipAddress ?? 'unknown'));
 
-        $active = $user->activeBusiness();
-
-        if ($active && $user->active_business_id === null) {
-            $user->forceFill(['active_business_id' => $active->id])->save();
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $this->loginAttemptAction->execute($data->email, false, $context, 'rate_limited');
+            throw new TooManyLoginAttempts(RateLimiter::availableIn($throttleKey));
         }
 
-        if ($active && $active->status === 'active') {
-            app(TenantDatabaseManager::class)->ensureProvisioned($active);
+        $user = User::where('email', $data->email)->first();
+
+        if (! $user || ! Hash::check($data->password, (string) $user->password)) {
+            RateLimiter::hit($throttleKey, 60);
+            $this->loginAttemptAction->execute($data->email, false, $context, 'invalid_credentials', $user?->id);
+            throw new InvalidCredentials();
         }
 
-        $this->auditLogger->log(
-            business: $active,
-            user: $user,
-            action: 'auth.login',
-            subject: $user,
-            metadata: [
-                'summary' => $active
-                    ? "{$user->name} signed in to {$active->name}."
-                    : "{$user->name} signed in.",
-                'user_agent' => $context->userAgent,
-            ],
-            ipAddress: $context->ipAddress,
-        );
+        if ($user->is_suspended) {
+            RateLimiter::hit($throttleKey, 60);
+            $this->loginAttemptAction->execute($data->email, false, $context, 'account_suspended', $user->id);
+            throw new AccountSuspended();
+        }
 
-        return [
-            'user' => $user,
-            'business' => $active,
-            'features' => $this->featureFlags->all(),
-        ];
+        RateLimiter::clear($throttleKey);
+
+        DB::transaction(function () use ($user, $data, $context) {
+            $this->loginAttemptAction->execute($data->email, true, $context, null, $user->id);
+
+            $user->forceFill([
+                'last_login_at' => now(),
+                'last_login_ip' => $context->ipAddress,
+            ])->save();
+        });
+
+        return $user;
     }
 }

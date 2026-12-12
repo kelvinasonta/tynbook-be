@@ -19,7 +19,7 @@ class StorePaymentRequest extends FormRequest
     {
         return [
             'amount_kobo' => ['required', 'integer', 'gt:0'],
-            'method' => ['required', 'in:bank_transfer,paystack,pos,cash'],
+            'method' => ['required', 'in:bank_transfer,paystack,bachs,flutterwave,pos,cash'],
             'reference' => ['nullable', 'string', 'max:120'],
             'payer_name' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:500'],

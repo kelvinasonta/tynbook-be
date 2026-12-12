@@ -11,6 +11,7 @@ use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -59,9 +60,13 @@ class PayrollController extends Controller
             'nhf_enabled' => ['sometimes', 'boolean'],
         ]);
 
-        return response()->json([
-            'profile' => $this->payroll->updateCompensation($business, $request->user(), $userId, $data, $request->ip()),
-        ]);
+        try {
+            return response()->json([
+                'profile' => $this->payroll->updateCompensation($business, $request->user(), $userId, $data, $request->ip()),
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function storeRun(Request $request): JsonResponse
@@ -79,9 +84,13 @@ class PayrollController extends Controller
             'user_ids.*' => ['integer', 'min:1'],
         ]);
 
-        return response()->json([
-            'payroll_run' => $this->payroll->createRun($business, $request->user(), $data, $request->ip()),
-        ], 201);
+        try {
+            return response()->json([
+                'payroll_run' => $this->payroll->createRun($business, $request->user(), $data, $request->ip()),
+            ], 201);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function updateItem(Request $request, int $runId, int $itemId): JsonResponse
@@ -96,9 +105,13 @@ class PayrollController extends Controller
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
-        return response()->json([
-            'payroll_run' => $this->payroll->updatePayrollItem($runId, $itemId, $data),
-        ]);
+        try {
+            return response()->json([
+                'payroll_run' => $this->payroll->updatePayrollItem($runId, $itemId, $data),
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function approveRun(Request $request, int $runId): JsonResponse
@@ -107,9 +120,13 @@ class PayrollController extends Controller
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'payroll.approve');
 
-        return response()->json([
-            'payroll_run' => $this->payroll->approveRun($business, $request->user(), $runId, $request->ip()),
-        ]);
+        try {
+            return response()->json([
+                'payroll_run' => $this->payroll->approveRun($business, $request->user(), $runId, $request->ip()),
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function markPaid(Request $request, int $runId): JsonResponse
@@ -118,11 +135,19 @@ class PayrollController extends Controller
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'payroll.pay');
 
+        $request->validate([
+            'record_expense' => ['sometimes', 'boolean'],
+        ]);
+
         $recordExpense = $request->boolean('record_expense', true);
 
-        return response()->json([
-            'payroll_run' => $this->payroll->markPaid($business, $request->user(), $runId, $recordExpense, $request->ip()),
-        ]);
+        try {
+            return response()->json([
+                'payroll_run' => $this->payroll->markPaid($business, $request->user(), $runId, $recordExpense, $request->ip()),
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function destroyRun(Request $request, int $runId): JsonResponse
@@ -131,13 +156,13 @@ class PayrollController extends Controller
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'payroll.create');
 
-        $run = PayrollRun::findOrFail($runId);
-        if ($run->status !== 'draft') {
-            return response()->json(['message' => 'Only draft payroll runs can be deleted.'], 422);
-        }
-        $run->delete();
+        try {
+            $this->payroll->deleteRun($business, $request->user(), $runId, $request->ip());
 
-        return response()->json(['message' => 'Payroll run deleted.']);
+            return response()->json(['message' => 'Payroll run deleted.']);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function exportRun(Request $request, int $runId): StreamedResponse|BinaryFileResponse
@@ -147,11 +172,25 @@ class PayrollController extends Controller
         $this->authorizePermission($request, $business, 'payroll.view');
 
         $run = PayrollRun::with('items')->findOrFail($runId);
-        $format = (string) $request->query('format', 'csv');
-        $baseFilename = ($run->run_number ?: "payroll-run-{$run->id}").'-bank-schedule';
+        $format = strtolower((string) $request->query('format', 'csv'));
+        if (! in_array($format, ['csv', 'xlsx'], true)) {
+            $format = 'csv';
+        }
+        $safeRunNumber = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '-', (string) ($run->run_number ?: "run-{$run->id}")), '-');
+        $baseFilename = 'tynbook-payroll-'.strtolower($safeRunNumber).'-bank-schedule';
 
         return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Bank Schedule', $format, function ($out) use ($run): void {
-            fputcsv($out, ['Employee', 'Bank', 'Account Number', 'Gross (NGN)', 'PAYE (NGN)', 'Pension (NGN)', 'Net Pay (NGN)']);
+            fputcsv($out, [
+                'Employee',
+                'Bank',
+                'Account Number',
+                'Gross (NGN)',
+                'PAYE (NGN)',
+                'Pension (NGN)',
+                'NHF (NGN)',
+                'Other Deductions (NGN)',
+                'Net Pay (NGN)',
+            ]);
             foreach ($run->items ?? [] as $item) {
                 fputcsv($out, [
                     SecurityHelpers::sanitizeCsvCell($item->employee_name),
@@ -160,6 +199,8 @@ class PayrollController extends Controller
                     number_format(((int) $item->gross_pay_kobo) / 100, 2, '.', ''),
                     number_format(((int) $item->paye_tax_kobo) / 100, 2, '.', ''),
                     number_format(((int) $item->pension_employee_kobo) / 100, 2, '.', ''),
+                    number_format(((int) $item->nhf_kobo) / 100, 2, '.', ''),
+                    number_format(((int) $item->other_deductions_kobo) / 100, 2, '.', ''),
                     number_format(((int) $item->net_pay_kobo) / 100, 2, '.', ''),
                 ]);
             }

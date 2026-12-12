@@ -454,9 +454,13 @@ class AdminPlatformController extends Controller
         $map = $items->mapWithKeys(fn (PlatformSetting $s) => [$s->key => $s->value])->all();
         $maintenance = $map['maintenance_mode'] ?? ['enabled' => false, 'message' => 'CollectNG Business OS is undergoing scheduled maintenance. Please try again shortly.'];
 
+        $gateways = app(\Modules\Payments\Services\PaymentGatewayManager::class);
+
         return response()->json([
             'settings' => $map,
             'items' => $items,
+            'active_payment_provider' => $gateways->activeProviderKey(),
+            'payment_providers' => $gateways->availableProviders(),
             'maintenance_mode' => [
                 'enabled' => (bool) ($maintenance['enabled'] ?? false),
                 'message' => (string) ($maintenance['message'] ?? 'CollectNG Business OS is undergoing scheduled maintenance. Please try again shortly.'),
@@ -469,10 +473,16 @@ class AdminPlatformController extends Controller
         $admin = $this->assertSuperAdmin($request);
 
         $validated = $request->validate([
-            'key' => ['required_without:settings', 'nullable', 'string', 'max:80'],
+            'key' => ['required_without_all:settings,active_payment_provider', 'nullable', 'string', 'max:80'],
             'value' => ['nullable'],
-            'settings' => ['required_without:key', 'nullable', 'array'],
+            'settings' => ['required_without_all:key,active_payment_provider', 'nullable', 'array'],
+            'active_payment_provider' => ['nullable', 'in:paystack,bachs,flutterwave'],
         ]);
+
+        if (! empty($validated['active_payment_provider'])) {
+            app(\Modules\Payments\Services\PaymentGatewayManager::class)
+                ->setActiveProvider((string) $validated['active_payment_provider']);
+        }
 
         if (! empty($validated['key'])) {
             $val = $validated['value'] ?? null;

@@ -47,7 +47,10 @@ class MessagingAutomationTest extends TestCase
             'role_id' => $ownerRole?->id,
             'status' => 'active',
         ]);
-        $owner->update(['active_business_id' => $business->id]);
+        $owner->update([
+            'active_business_id' => $business->id,
+            'plan' => (string) ($bizOverrides['plan'] ?? 'growth'),
+        ]);
 
         $customer = Customer::create([
             'business_id' => $business->id,
@@ -231,10 +234,14 @@ class MessagingAutomationTest extends TestCase
             return $mail->hasTo($customer->email);
         });
 
+        $waRuleDbId = \Modules\Notifications\Models\ChaserRule::where('uuid', $waRuleId)->value('id');
+        $smsRuleDbId = \Modules\Notifications\Models\ChaserRule::where('uuid', $smsRuleId)->value('id');
+        $emailRuleDbId = \Modules\Notifications\Models\ChaserRule::where('uuid', $emailRuleId)->value('id');
+
         $this->assertDatabaseHas('chaser_logs', [
             'business_id' => $business->id,
             'invoice_id' => $invoice->id,
-            'chaser_rule_id' => $waRuleId,
+            'chaser_rule_id' => $waRuleDbId,
             'channel' => 'whatsapp',
             'status' => ChaserLog::STATUS_SENT,
             'provider' => 'whatsapp_cloud',
@@ -244,7 +251,7 @@ class MessagingAutomationTest extends TestCase
         $this->assertDatabaseHas('chaser_logs', [
             'business_id' => $business->id,
             'invoice_id' => $invoice->id,
-            'chaser_rule_id' => $smsRuleId,
+            'chaser_rule_id' => $smsRuleDbId,
             'channel' => 'sms',
             'status' => ChaserLog::STATUS_SENT,
             'provider' => 'termii',
@@ -254,7 +261,7 @@ class MessagingAutomationTest extends TestCase
         $this->assertDatabaseHas('chaser_logs', [
             'business_id' => $business->id,
             'invoice_id' => $invoice->id,
-            'chaser_rule_id' => $emailRuleId,
+            'chaser_rule_id' => $emailRuleDbId,
             'channel' => 'email',
             'status' => ChaserLog::STATUS_SENT,
         ]);

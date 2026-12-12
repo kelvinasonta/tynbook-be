@@ -20,6 +20,7 @@ class CheckoutBillingRequest extends FormRequest
         return [
             'plan' => ['required', 'in:starter,growth,business,enterprise'],
             'billing_cycle' => ['nullable', 'in:monthly,annual'],
+            'provider' => ['nullable', 'in:paystack,bachs,flutterwave'],
             'callback_url' => ['nullable', 'url', 'max:500'],
         ];
     }

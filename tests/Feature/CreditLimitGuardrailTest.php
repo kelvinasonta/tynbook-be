@@ -250,8 +250,8 @@ class CreditLimitGuardrailTest extends TestCase
         // Submit invoice for Owner Approval
         $heldRes = $this->postJson('/api/invoices', [
             'customer_id' => $customer->id,
-            'issue_date' => '2026-11-24',
-            'due_date' => '2026-12-08',
+            'issue_date' => now()->toDateString(),
+            'due_date' => now()->addDays(14)->toDateString(),
             'request_owner_approval' => true,
             'credit_override_reason' => 'Strategic festive restock order',
             'items' => [['description' => 'Festive Restock', 'quantity' => 1, 'unit_price_kobo' => 400_000_00]],

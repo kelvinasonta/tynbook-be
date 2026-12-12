@@ -46,6 +46,13 @@ class PayrollService
         bool $pensionEnabled,
         bool $nhfEnabled,
     ): array {
+        $baseKobo = max(0, $baseKobo);
+        $housingKobo = max(0, $housingKobo);
+        $transportKobo = max(0, $transportKobo);
+        $otherAllowanceKobo = max(0, $otherAllowanceKobo);
+        $bonusKobo = max(0, $bonusKobo);
+        $otherDeductionsKobo = max(0, $otherDeductionsKobo);
+
         $allowancesKobo = $housingKobo + $transportKobo + $otherAllowanceKobo;
         $grossKobo = $baseKobo + $allowancesKobo + $bonusKobo;
 
@@ -119,23 +126,31 @@ class PayrollService
             throw new InvalidArgumentException('Selected user does not belong to this organization.');
         }
 
-        $profile = EmployeeProfile::updateOrCreate(
-            ['user_id' => $userId],
-            [
-                'base_salary_kobo' => (int) ($data['base_salary_kobo'] ?? 0),
-                'housing_allowance_kobo' => (int) ($data['housing_allowance_kobo'] ?? 0),
-                'transport_allowance_kobo' => (int) ($data['transport_allowance_kobo'] ?? 0),
-                'other_allowance_kobo' => (int) ($data['other_allowance_kobo'] ?? 0),
-                'bank_name' => $data['bank_name'] ?? null,
-                'bank_account_number' => $data['bank_account_number'] ?? null,
-                'bank_account_name' => $data['bank_account_name'] ?? null,
-                'tax_id' => $data['tax_id'] ?? null,
-                'pension_pin' => $data['pension_pin'] ?? null,
-                'paye_enabled' => (bool) ($data['paye_enabled'] ?? true),
-                'pension_enabled' => (bool) ($data['pension_enabled'] ?? true),
-                'nhf_enabled' => (bool) ($data['nhf_enabled'] ?? false),
-            ]
-        );
+        $profile = EmployeeProfile::withTrashed()->firstOrNew(['user_id' => $userId]);
+        if ($profile->trashed()) {
+            $profile->restore();
+        }
+
+        $profile->fill([
+            'base_salary_kobo' => (int) ($data['base_salary_kobo'] ?? 0),
+            'housing_allowance_kobo' => (int) ($data['housing_allowance_kobo'] ?? 0),
+            'transport_allowance_kobo' => (int) ($data['transport_allowance_kobo'] ?? 0),
+            'other_allowance_kobo' => (int) ($data['other_allowance_kobo'] ?? 0),
+            'bank_name' => $data['bank_name'] ?? null,
+            'bank_account_number' => $data['bank_account_number'] ?? null,
+            'bank_account_name' => $data['bank_account_name'] ?? null,
+            'tax_id' => $data['tax_id'] ?? null,
+            'pension_pin' => $data['pension_pin'] ?? null,
+            'paye_enabled' => array_key_exists('paye_enabled', $data)
+                ? (bool) $data['paye_enabled']
+                : ($profile->exists ? (bool) $profile->paye_enabled : true),
+            'pension_enabled' => array_key_exists('pension_enabled', $data)
+                ? (bool) $data['pension_enabled']
+                : ($profile->exists ? (bool) $profile->pension_enabled : true),
+            'nhf_enabled' => array_key_exists('nhf_enabled', $data)
+                ? (bool) $data['nhf_enabled']
+                : ($profile->exists ? (bool) $profile->nhf_enabled : false),
+        ])->save();
 
         $this->audit->log($business, $actor, 'payroll.compensation_updated', $profile, [
             'target_user_id' => $userId,
@@ -152,11 +167,47 @@ class PayrollService
     {
         $employees = $this->operations->listEmployees($business);
         $selectedIds = isset($data['user_ids']) && is_array($data['user_ids'])
-            ? array_map('intval', $data['user_ids'])
+            ? array_values(array_unique(array_map('intval', $data['user_ids'])))
             : null;
 
         /** @var PayrollRun $run */
         $run = DB::connection('tenant')->transaction(function () use ($employees, $selectedIds, $data, $actor): PayrollRun {
+            $eligibleEmployees = [];
+            foreach ($employees as $emp) {
+                $uid = (int) $emp['user_id'];
+                if ($selectedIds !== null && ! in_array($uid, $selectedIds, true)) {
+                    continue;
+                }
+                /** @var EmployeeProfile|null $profile */
+                $profile = $emp['profile'];
+                $base = (int) ($profile?->base_salary_kobo ?? 0);
+                $housing = (int) ($profile?->housing_allowance_kobo ?? 0);
+                $transport = (int) ($profile?->transport_allowance_kobo ?? 0);
+                $other = (int) ($profile?->other_allowance_kobo ?? 0);
+
+                if ($selectedIds === null && ($base + $housing + $transport + $other) <= 0) {
+                    continue;
+                }
+
+                $eligibleEmployees[] = [
+                    'emp' => $emp,
+                    'profile' => $profile,
+                    'uid' => $uid,
+                    'base' => $base,
+                    'housing' => $housing,
+                    'transport' => $transport,
+                    'other' => $other,
+                ];
+            }
+
+            if ($eligibleEmployees === []) {
+                throw new InvalidArgumentException(
+                    $selectedIds !== null
+                        ? 'No matching organization employees found for the selected staff list.'
+                        : 'No salaried staff found. Configure employee compensation before creating a payroll run.'
+                );
+            }
+
             $seq = PayrollRun::count() + 1;
             $runNumber = sprintf('PAY-%s-%04d', now()->format('Ym'), $seq);
             while (PayrollRun::where('run_number', $runNumber)->exists()) {
@@ -174,27 +225,16 @@ class PayrollService
                 'notes' => $data['notes'] ?? null,
             ]);
 
-            foreach ($employees as $emp) {
-                $uid = (int) $emp['user_id'];
-                if ($selectedIds !== null && ! in_array($uid, $selectedIds, true)) {
-                    continue;
-                }
+            foreach ($eligibleEmployees as $entry) {
+                $emp = $entry['emp'];
                 /** @var EmployeeProfile|null $profile */
-                $profile = $emp['profile'];
-                $base = (int) ($profile?->base_salary_kobo ?? 0);
-                $housing = (int) ($profile?->housing_allowance_kobo ?? 0);
-                $transport = (int) ($profile?->transport_allowance_kobo ?? 0);
-                $other = (int) ($profile?->other_allowance_kobo ?? 0);
-
-                if ($selectedIds === null && ($base + $housing + $transport + $other) <= 0) {
-                    continue;
-                }
+                $profile = $entry['profile'];
 
                 $calc = $this->calculateStatutory(
-                    baseKobo: $base,
-                    housingKobo: $housing,
-                    transportKobo: $transport,
-                    otherAllowanceKobo: $other,
+                    baseKobo: $entry['base'],
+                    housingKobo: $entry['housing'],
+                    transportKobo: $entry['transport'],
+                    otherAllowanceKobo: $entry['other'],
                     bonusKobo: 0,
                     otherDeductionsKobo: 0,
                     payeEnabled: (bool) ($profile?->paye_enabled ?? true),
@@ -204,11 +244,11 @@ class PayrollService
 
                 PayrollItem::create([
                     'payroll_run_id' => $created->id,
-                    'user_id' => $uid,
+                    'user_id' => $entry['uid'],
                     'employee_name' => (string) $emp['name'],
                     'employee_code' => $profile?->employee_code,
                     'job_title' => $profile?->job_title,
-                    'base_salary_kobo' => $base,
+                    'base_salary_kobo' => $entry['base'],
                     'allowances_kobo' => $calc['allowances_kobo'],
                     'bonus_kobo' => 0,
                     'gross_pay_kobo' => $calc['gross_pay_kobo'],
@@ -267,6 +307,7 @@ class PayrollService
             );
 
             $item->forceFill([
+                'allowances_kobo' => $calc['allowances_kobo'],
                 'bonus_kobo' => $bonus,
                 'other_deductions_kobo' => $otherDed,
                 'gross_pay_kobo' => $calc['gross_pay_kobo'],
@@ -276,7 +317,7 @@ class PayrollService
                 'nhf_kobo' => $calc['nhf_kobo'],
                 'total_deductions_kobo' => $calc['total_deductions_kobo'],
                 'net_pay_kobo' => $calc['net_pay_kobo'],
-                'notes' => $data['notes'] ?? $item->notes,
+                'notes' => array_key_exists('notes', $data) ? $data['notes'] : $item->notes,
             ])->save();
 
             $this->recalculateRunTotals($run);
@@ -362,6 +403,29 @@ class PayrollService
         ], $ip);
 
         return $run;
+    }
+
+    public function deleteRun(Business $business, User $actor, int $runId, ?string $ip = null): void
+    {
+        $runSnapshot = DB::connection('tenant')->transaction(function () use ($runId): array {
+            $locked = PayrollRun::whereKey($runId)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'draft') {
+                throw new InvalidArgumentException('Only draft payroll runs can be deleted.');
+            }
+
+            $snapshot = [
+                'id' => $locked->id,
+                'run_number' => $locked->run_number,
+                'total_net_kobo' => $locked->total_net_kobo,
+            ];
+
+            $locked->items()->delete();
+            $locked->delete();
+
+            return $snapshot;
+        });
+
+        $this->audit->log($business, $actor, 'payroll.run_deleted', null, $runSnapshot, $ip);
     }
 
     private function recalculateRunTotals(PayrollRun $run): void

@@ -121,9 +121,9 @@ class TenantIsolationTest extends TestCase
         });
 
         // CLI lifecycle commands work cleanly
-        $this->artisan('collectng:tenants-provision', ['--business' => $business->id])->assertSuccessful();
-        $this->artisan('collectng:tenants-migrate', ['--business' => $business->id])->assertSuccessful();
-        $this->artisan('collectng:tenants-drop', ['business_id' => $business->id, '--force' => true])->assertSuccessful();
+        $this->artisan('tynbook:tenants-provision', ['--business' => $business->id])->assertSuccessful();
+        $this->artisan('tynbook:tenants-migrate', ['--business' => $business->id])->assertSuccessful();
+        $this->artisan('tynbook:tenants-drop', ['business_id' => $business->id, '--force' => true])->assertSuccessful();
 
         $this->assertSame('archived', $business->fresh()->status);
     }

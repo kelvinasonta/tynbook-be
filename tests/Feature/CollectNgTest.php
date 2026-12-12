@@ -179,7 +179,12 @@ class CollectNgTest extends TestCase
         $chaserService = app(ChaserService::class);
         $chaserService->seedDefaultRules($business);
 
-        $customer = Customer::create(['business_id' => $business->id, 'name' => 'Debtor', 'phone' => '08030000000']);
+        $customer = Customer::create([
+            'business_id' => $business->id,
+            'name' => 'Debtor',
+            'email' => 'debtor@example.com',
+            'phone' => '08030000000',
+        ]);
 
         Invoice::create([
             'business_id' => $business->id,

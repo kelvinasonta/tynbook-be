@@ -44,6 +44,7 @@ class PaymentController extends Controller
         return response()->json([
             'payments' => $paginator->items(),
             'meta' => $this->paginationMeta($paginator),
+            'summary' => $this->paymentService->summaryForBusiness($business),
         ]);
     }
 
