@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
 
 class RunRecurringBillsCommand extends Command
 {
-    protected $signature = 'collectng:run-recurring-bills {--business= : Specific business ID or UUID}';
+    protected $signature = 'tynbook:run-recurring-bills {--business= : Specific business ID or UUID}';
 
     protected $description = 'Generate due vendor bills from active recurring bill schedules across businesses';
 

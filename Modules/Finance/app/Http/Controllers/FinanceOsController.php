@@ -31,6 +31,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FinanceOsController extends Controller
@@ -83,38 +84,61 @@ class FinanceOsController extends Controller
         );
     }
 
-    public function decideExpense(DecideExpenseRequest $request, int $expenseId, DecideExpenseAction $action): JsonResponse
+    private function resolveExpense(string|int $expenseId): Expense
+    {
+        $raw = trim((string) $expenseId);
+        if (Str::isUuid($raw) || Str::isUlid($raw)) {
+            return Expense::where('uuid', $raw)->firstOrFail();
+        }
+
+        return Expense::findOrFail((int) $raw);
+    }
+
+    private function resolveRecurringBill(string|int $billId): RecurringBill
+    {
+        $raw = trim((string) $billId);
+        if (Str::isUuid($raw) || Str::isUlid($raw)) {
+            return RecurringBill::where('uuid', $raw)->firstOrFail();
+        }
+
+        return RecurringBill::findOrFail((int) $raw);
+    }
+
+    public function decideExpense(DecideExpenseRequest $request, string|int $expenseId, DecideExpenseAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.approve');
+        $expense = $this->resolveExpense($expenseId);
 
         return response()->json([
-            'expense' => $action->execute($business, $expenseId, $request->user(), $request->validated(), $request->ip()),
+            'expense' => $action->execute($business, (int) $expense->id, $request->user(), $request->validated(), $request->ip()),
         ]);
     }
 
-    public function deleteExpense(Request $request, int $expenseId, DeleteExpenseAction $action): JsonResponse
+    public function deleteExpense(Request $request, string|int $expenseId, DeleteExpenseAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.delete');
+        $expense = $this->resolveExpense($expenseId);
 
-        return $action->execute($business, $expenseId, $request->user(), $request->ip());
+        return $action->execute($business, (int) $expense->id, $request->user(), $request->ip());
     }
 
-    public function updateExpense(UpdateExpenseRequest $request, int $expenseId, UpdateExpenseAction $action): JsonResponse
+    public function updateExpense(UpdateExpenseRequest $request, string|int $expenseId, UpdateExpenseAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
+        $expense = $this->resolveExpense($expenseId);
 
         return response()->json([
-            'expense' => $action->execute($business, $expenseId, $request->user(), $request->validated(), $request->ip()),
+            'expense' => $action->execute($business, (int) $expense->id, $request->user(), $request->validated(), $request->ip()),
         ]);
     }
 
-    public function uploadExpenseAttachment(Request $request, int $expenseId): JsonResponse
+    public function uploadExpenseAttachment(Request $request, string|int $expenseId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
@@ -124,11 +148,16 @@ class FinanceOsController extends Controller
             'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
         ]);
 
-        $expense = Expense::findOrFail($expenseId);
+        $expense = $this->resolveExpense($expenseId);
         abort_if(
             $expense->status === Expense::STATUS_DRAFT && (int) $expense->created_by !== (int) $request->user()->id,
             403,
             'This draft belongs to another team member.'
+        );
+        abort_if(
+            in_array($expense->status, [Expense::STATUS_PAID, Expense::STATUS_REJECTED], true),
+            422,
+            'Cannot modify attachments on a paid or rejected record.'
         );
 
         /** @var UploadedFile $file */
@@ -148,13 +177,13 @@ class FinanceOsController extends Controller
         return response()->json(['expense' => $expense->fresh()]);
     }
 
-    public function downloadExpenseAttachment(Request $request, int $expenseId): StreamedResponse
+    public function downloadExpenseAttachment(Request $request, string|int $expenseId): StreamedResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.view');
 
-        $expense = Expense::findOrFail($expenseId);
+        $expense = $this->resolveExpense($expenseId);
         abort_if(
             $expense->status === Expense::STATUS_DRAFT && (int) $expense->created_by !== (int) $request->user()->id,
             403,
@@ -172,17 +201,22 @@ class FinanceOsController extends Controller
         );
     }
 
-    public function deleteExpenseAttachment(Request $request, int $expenseId): JsonResponse
+    public function deleteExpenseAttachment(Request $request, string|int $expenseId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
 
-        $expense = Expense::findOrFail($expenseId);
+        $expense = $this->resolveExpense($expenseId);
         abort_if(
             $expense->status === Expense::STATUS_DRAFT && (int) $expense->created_by !== (int) $request->user()->id,
             403,
             'This draft belongs to another team member.'
+        );
+        abort_if(
+            in_array($expense->status, [Expense::STATUS_PAID, Expense::STATUS_REJECTED], true),
+            422,
+            'Cannot modify attachments on a paid or rejected record.'
         );
         if ($expense->attachment_path && Storage::disk((string) config('filesystems.private_disk', 's3'))->exists($expense->attachment_path)) {
             Storage::disk((string) config('filesystems.private_disk', 's3'))->delete($expense->attachment_path);
@@ -442,13 +476,13 @@ class FinanceOsController extends Controller
         return response()->json(['recurring_bill' => $bill], 201);
     }
 
-    public function updateRecurringBill(Request $request, int $billId): JsonResponse
+    public function updateRecurringBill(Request $request, string|int $billId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
 
-        $bill = RecurringBill::findOrFail($billId);
+        $bill = $this->resolveRecurringBill($billId);
         $validated = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'max:180'],
             'category' => ['sometimes', 'required', 'string', 'max:80'],
@@ -472,25 +506,25 @@ class FinanceOsController extends Controller
         return response()->json(['recurring_bill' => $bill->fresh()]);
     }
 
-    public function toggleRecurringBill(Request $request, int $billId): JsonResponse
+    public function toggleRecurringBill(Request $request, string|int $billId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
 
-        $bill = RecurringBill::findOrFail($billId);
+        $bill = $this->resolveRecurringBill($billId);
         $bill->update(['is_active' => ! $bill->is_active]);
 
         return response()->json(['recurring_bill' => $bill->fresh()]);
     }
 
-    public function runRecurringBill(Request $request, int $billId, CreateExpenseAction $action): JsonResponse
+    public function runRecurringBill(Request $request, string|int $billId, CreateExpenseAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.create');
 
-        $bill = RecurringBill::findOrFail($billId);
+        $bill = $this->resolveRecurringBill($billId);
         if (! $bill->is_active) {
             return response()->json([
                 'message' => 'This recurring bill schedule is paused. Resume it before generating a bill.',
@@ -532,13 +566,13 @@ class FinanceOsController extends Controller
         ]);
     }
 
-    public function deleteRecurringBill(Request $request, int $billId): JsonResponse
+    public function deleteRecurringBill(Request $request, string|int $billId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.delete');
 
-        $bill = RecurringBill::findOrFail($billId);
+        $bill = $this->resolveRecurringBill($billId);
         $bill->delete();
 
         return response()->json(['deleted' => true]);
