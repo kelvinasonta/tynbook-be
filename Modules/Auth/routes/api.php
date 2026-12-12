@@ -19,6 +19,7 @@ Route::middleware('throttle:15,1')->group(function (): void {
     Route::post('/auth/login', LoginController::class);
     Route::post('/auth/forgot-password', [PasswordResetController::class, 'forgot']);
     Route::post('/auth/reset-password', [PasswordResetController::class, 'reset']);
+    Route::get('/auth/email/status', [EmailVerificationController::class, 'status']);
     Route::post('/auth/email/verify', [EmailVerificationController::class, 'verify']);
     Route::post('/auth/email/resend', [EmailVerificationController::class, 'resend']);
     Route::get('/auth/oauth/providers', [SocialAuthController::class, 'providers']);
@@ -27,8 +28,8 @@ Route::middleware('throttle:15,1')->group(function (): void {
     Route::post('/auth/oauth/exchange', [SocialAuthController::class, 'exchange']);
 });
 
-// Protected Auth
-Route::middleware('auth:sanctum')->group(function (): void {
+// Protected Auth (verified users only)
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/auth/me', MeController::class);
     Route::put('/auth/account', UpdateAccountController::class);
     Route::put('/auth/password', UpdatePasswordController::class);
@@ -36,5 +37,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/auth/login-attempts', [SessionController::class, 'loginAttempts']);
     Route::delete('/auth/sessions/{tokenId}', [SessionController::class, 'destroy']);
     Route::put('/auth/business', UpdateBusinessController::class);
+});
+
+// Logout remains accessible even before email verification
+Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/auth/logout', LogoutController::class);
 });

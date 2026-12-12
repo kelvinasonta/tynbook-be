@@ -2,34 +2,30 @@
 
 namespace Modules\Auth\Services;
 
-use Modules\Auth\Data\RegisterData;
 use Modules\Auth\Actions\CreateUserAction;
+use Modules\Auth\Data\RegisterData;
+use Modules\Auth\Models\User;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
-use Illuminate\Support\Facades\Log;
+use Modules\Workspace\Models\Business;
 
 class RegisterService
 {
-
     public function __construct(
         private readonly CreateUserAction $createUserAction,
         private readonly TenantDatabaseManager $tenancy,
         private readonly EmailVerificationService $emailVerificationService,
     ) {}
 
-    public function execute(RegisterData $data): array
+    /**
+     * @return array{0: User, 1: Business}
+     */
+    public function execute(RegisterData $data, ?string $frontendUrl = null): array
     {
-        try {
-            [$user, $business] = $this->createUserAction->execute($data);
+        [$user, $business] = $this->createUserAction->execute($data);
 
-            $business = $this->tenancy->provision($business);
-            $token = $user->createToken('spa-token')->plainTextToken;
+        $business = $this->tenancy->provision($business);
+        $this->emailVerificationService->sendForRegistration($user, $frontendUrl);
 
-            $this->emailVerificationService->sendForRegistration($user);
-
-            return [$user, $business, $token];
-        } catch (\Exception $e) {
-            Log::error("Registration error: {$e->getMessage()}");
-            throw $e;
-        }
+        return [$user, $business];
     }
 }

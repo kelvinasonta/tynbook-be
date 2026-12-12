@@ -6,8 +6,6 @@ use Modules\Workspace\Models\Business;
 use Modules\Shared\Models\Concerns\HasPublicUuid;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -53,6 +51,11 @@ class User extends Authenticatable implements MustVerifyEmail
     protected $hidden = [
         'password',
         'remember_token',
+        'paystack_customer_code',
+        'paystack_subscription_code',
+        'paystack_email_token',
+        'last_login_ip',
+        'oauth_provider_id',
     ];
 
     protected static function newFactory(): UserFactory
