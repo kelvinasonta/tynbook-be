@@ -4,6 +4,7 @@ namespace Modules\Auth\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Auth;
 use Modules\Auth\Services\LoginService;
 use Modules\Auth\Services\AuthService;
 use Modules\Auth\Data\LoginData;
@@ -36,11 +37,8 @@ class LoginController extends Controller
         $user = $result['user'];
         $active = $result['business'];
 
-
-        $token = $this->authService->issueToken($user, $context);
-
         return response()->json([
-            'token' => $token,
+            'token' => $this->authService->issueToken($user, $context),
             'user' => new UserResource($user),
             'business' => $active ? new BusinessResource($active) : null,
             'role' => $active ? $user->roleInBusiness($active) : null,

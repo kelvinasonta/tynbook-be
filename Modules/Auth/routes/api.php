@@ -5,6 +5,7 @@ use Modules\Auth\Http\Controllers\EmailVerificationController;
 use Modules\Auth\Http\Controllers\LoginController;
 use Modules\Auth\Http\Controllers\LogoutController;
 use Modules\Auth\Http\Controllers\MeController;
+use Modules\Auth\Http\Controllers\PasswordResetController;
 use Modules\Auth\Http\Controllers\RegisterController;
 use Modules\Auth\Http\Controllers\SessionController;
 use Modules\Auth\Http\Controllers\SocialAuthController;
@@ -16,6 +17,8 @@ use Modules\Auth\Http\Controllers\UpdatePasswordController;
 Route::middleware('throttle:15,1')->group(function (): void {
     Route::post('/auth/register', RegisterController::class);
     Route::post('/auth/login', LoginController::class);
+    Route::post('/auth/forgot-password', [PasswordResetController::class, 'forgot']);
+    Route::post('/auth/reset-password', [PasswordResetController::class, 'reset']);
     Route::post('/auth/email/verify', [EmailVerificationController::class, 'verify']);
     Route::post('/auth/email/resend', [EmailVerificationController::class, 'resend']);
     Route::get('/auth/oauth/providers', [SocialAuthController::class, 'providers']);
@@ -30,6 +33,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::put('/auth/account', UpdateAccountController::class);
     Route::put('/auth/password', UpdatePasswordController::class);
     Route::get('/auth/sessions', [SessionController::class, 'index']);
+    Route::get('/auth/login-attempts', [SessionController::class, 'loginAttempts']);
     Route::delete('/auth/sessions/{tokenId}', [SessionController::class, 'destroy']);
     Route::put('/auth/business', UpdateBusinessController::class);
     Route::post('/auth/logout', LogoutController::class);

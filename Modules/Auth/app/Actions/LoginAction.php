@@ -26,6 +26,7 @@ class LoginAction
         $throttleKey = Str::transliterate(Str::lower($data->email) . '|' . ($context->ipAddress ?? 'unknown'));
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $this->loginAttemptAction->execute($data->email, false, $context, 'rate_limited');
             throw new TooManyLoginAttempts(RateLimiter::availableIn($throttleKey));
         }
 
@@ -33,26 +34,25 @@ class LoginAction
 
         if (! $user || ! Hash::check($data->password, (string) $user->password)) {
             RateLimiter::hit($throttleKey, 60);
-            $this->loginAttemptAction->execute($data->email, false, $context);
+            $this->loginAttemptAction->execute($data->email, false, $context, 'invalid_credentials', $user?->id);
             throw new InvalidCredentials();
         }
 
         if ($user->is_suspended) {
             RateLimiter::hit($throttleKey, 60);
-            $this->loginAttemptAction->execute($data->email, false, $context);
+            $this->loginAttemptAction->execute($data->email, false, $context, 'account_suspended', $user->id);
             throw new AccountSuspended();
         }
 
         RateLimiter::clear($throttleKey);
 
         DB::transaction(function () use ($user, $data, $context) {
-            $this->loginAttemptAction->execute($data->email, true, $context);
+            $this->loginAttemptAction->execute($data->email, true, $context, null, $user->id);
 
-            $attributes = ['last_login_at' => now()];
-            if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'last_login_ip')) {
-                $attributes['last_login_ip'] = $context->ipAddress;
-            }
-            $user->forceFill($attributes)->save();
+            $user->forceFill([
+                'last_login_at' => now(),
+                'last_login_ip' => $context->ipAddress,
+            ])->save();
         });
 
         return $user;

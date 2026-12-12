@@ -3,12 +3,16 @@
 namespace Modules\Auth\Http\Controllers;
 
 use Modules\Auth\Data\RegisterData;
+use Modules\Auth\Http\Resources\UserResource;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Auth\Http\Requests\RegisterRequest;
 use Modules\Auth\Services\RegisterService;
 use Modules\Shared\Services\PermissionCatalog;
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Auth;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class RegisterController extends Controller
 {
@@ -28,8 +32,8 @@ class RegisterController extends Controller
 
         return response()->json([
             'token' => $token,
-            'user' => $user,
-            'business' => $business,
+            'user' => new UserResource($user),
+            'business' => new BusinessResource($business),
             'role' => 'owner',
             'permissions' => PermissionCatalog::allKeys(),
             'organizations' => $this->userOrganizationsPayload($user, $business),

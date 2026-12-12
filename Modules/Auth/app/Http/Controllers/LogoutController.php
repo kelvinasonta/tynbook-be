@@ -5,6 +5,8 @@ namespace Modules\Auth\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Laravel\Sanctum\PersonalAccessToken;
 use Modules\Shared\Services\AuditLogger;
 
 class LogoutController extends Controller
@@ -17,7 +19,10 @@ class LogoutController extends Controller
             $audit->log($active, $user, 'auth.logout', $user, [], $request->ip());
         }
 
-        $user?->currentAccessToken()?->delete();
+        $currentToken = $user?->currentAccessToken();
+        if ($currentToken instanceof PersonalAccessToken) {
+            $currentToken->delete();
+        }
 
         return response()->json(['message' => 'Logged out']);
     }
