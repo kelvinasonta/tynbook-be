@@ -149,8 +149,8 @@ class OnboardingWizardTest extends TestCase
         $invRes = $this->withHeaders($headers)
             ->postJson('/api/invoices', [
                 'customer_id' => $customerId,
-                'issue_date' => '2026-11-24',
-                'due_date' => '2026-12-08',
+                'issue_date' => now()->toDateString(),
+                'due_date' => now()->addDays(14)->toDateString(),
                 'vat_rate' => 7.5,
                 'wht_rate' => 5.0,
                 'template_id' => $invTplId,

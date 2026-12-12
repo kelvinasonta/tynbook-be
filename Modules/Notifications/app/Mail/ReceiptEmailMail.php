@@ -60,7 +60,7 @@ class ReceiptEmailMail extends Mailable
             'business_name' => $this->receipt->business?->name ?? 'CollectNG',
             'receipt_number' => $this->receipt->receipt_number,
             'invoice_number' => $this->receipt->invoice?->invoice_number ?? '—',
-            'amount' => Money::formatNaira($this->receipt->amount_kobo),
+            'amount' => Money::formatNaira((int) ($this->receipt->amount_paid_kobo ?? $this->receipt->payment?->amount_kobo ?? 0)),
             'receipt_link' => $this->receiptUrl,
         ], $this->receipt->business_id);
     }

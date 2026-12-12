@@ -138,6 +138,8 @@ class OperationsController extends Controller
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:160'],
+            'code' => ['nullable', 'string', 'max:40'],
+            'department_id' => ['nullable', 'integer', 'min:1'],
             'status' => ['sometimes', 'in:planning,active,on_hold,completed,cancelled'],
             'budget_kobo' => ['sometimes', 'integer', 'min:0'],
             'start_date' => ['nullable', 'date'],
@@ -148,7 +150,9 @@ class OperationsController extends Controller
         $project = \Modules\Shared\Models\Tenant\Project::findOrFail($projectId);
         $project->update($data);
 
-        return response()->json(['project' => $project->fresh()->loadCount('tasks')]);
+        $pm = app(\Modules\Operations\Services\ProjectManagementService::class);
+
+        return response()->json(['project' => $pm->hydrateProjectDetail($business, $project->fresh(), $request->user())]);
     }
 
     public function destroyProject(Request $request, int $projectId): JsonResponse
@@ -199,6 +203,18 @@ class OperationsController extends Controller
         $task = $action->execute($business, $request->user(), $taskId, $request->validated(), $request->ip());
 
         return response()->json(['task' => $task]);
+    }
+
+    public function destroyTask(Request $request, int $taskId): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeModule($business, 'operations');
+        $this->authorizePermission($request, $business, 'operations.edit');
+
+        $task = \Modules\Shared\Models\Tenant\Task::findOrFail($taskId);
+        $task->delete();
+
+        return response()->json(['message' => 'Task deleted.']);
     }
 
     public function listApprovals(Request $request): JsonResponse

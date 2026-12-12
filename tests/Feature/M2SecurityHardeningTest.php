@@ -555,6 +555,7 @@ class M2SecurityHardeningTest extends TestCase
         Config::set('broadcasting.connections.reverb.secret', 'test-reverb-secret');
         Config::set('broadcasting.connections.reverb.app_id', 'test-reverb-app');
         Broadcast::forgetDrivers();
+        require base_path('routes/channels.php');
 
         // 1. CSRF 419 rejection when X-XSRF-TOKEN is missing on SPA login (simulate non-unit-test env for CSRF middleware)
         try {

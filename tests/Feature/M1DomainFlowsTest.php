@@ -205,7 +205,7 @@ class M1DomainFlowsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('recurring_bill.is_active', true);
 
-        $this->artisan('collectng:run-recurring-bills', ['--business' => $business->id])
+        $this->artisan('tynbook:run-recurring-bills', ['--business' => $business->id])
             ->assertSuccessful();
 
         $tenancy = app(TenantDatabaseManager::class);
@@ -217,7 +217,7 @@ class M1DomainFlowsTest extends TestCase
             $this->assertSame(250_000_00, $generatedBill->amount_kobo);
             $this->assertSame($today, $generatedBill->due_date?->toDateString());
 
-            $schedule = RecurringBill::findOrFail($billId);
+            $schedule = RecurringBill::where('uuid', $billId)->firstOrFail();
             $this->assertNotNull($schedule->last_run_at);
             $this->assertSame(
                 Carbon::parse($today)->addMonthNoOverflow()->toDateString(),
@@ -226,7 +226,7 @@ class M1DomainFlowsTest extends TestCase
         });
 
         // Running command again immediately does not create a duplicate bill
-        $this->artisan('collectng:run-recurring-bills', ['--business' => $business->id])
+        $this->artisan('tynbook:run-recurring-bills', ['--business' => $business->id])
             ->assertSuccessful();
 
         $generatedExpenseId = $tenancy->runForBusiness($business, function (): int {

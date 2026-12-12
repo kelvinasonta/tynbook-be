@@ -68,8 +68,8 @@ class ApprovalWorkflowsTest extends TestCase
 
         $createInv = $this->postJson('/api/invoices', [
             'customer_id' => $customerId,
-            'issue_date' => '2026-11-24',
-            'due_date' => '2026-12-08',
+            'issue_date' => now()->toDateString(),
+            'due_date' => now()->addDays(14)->toDateString(),
             'mark_sent' => true,
             'items' => [
                 [

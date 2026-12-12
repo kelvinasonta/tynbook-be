@@ -207,14 +207,20 @@ class Milestone2And3Test extends TestCase
             'status' => Invoice::STATUS_SENT,
         ]);
 
-        app(ChaserService::class)->runAutomatedChasers($business);
+        $dispatched = app(ChaserService::class)->runAutomatedChasers($business);
+        $this->assertSame(0, $dispatched);
+        $this->assertDatabaseCount('chaser_logs', 0);
 
-        $this->assertDatabaseHas('chaser_logs', [
-            'invoice_id' => $invoice->id,
-            'channel' => 'email',
-            'status' => ChaserLog::STATUS_FAILED,
-            'error_message' => 'Customer email address is missing or invalid.',
-        ]);
+        // Direct adapter dispatch with empty email returns failed with clear error message
+        $result = app(\Modules\Notifications\Services\EmailChaserAdapter::class)->send(
+            $invoice,
+            '',
+            'Pay INV-NOEMAIL-1',
+            'http://localhost:5173/i/tok_noemail_1'
+        );
+        $this->assertFalse($result->success);
+        $this->assertSame(ChaserLog::STATUS_FAILED, $result->status);
+        $this->assertSame('Customer email address is missing or invalid.', $result->errorMessage);
     }
 
     public function test_paystack_saas_checkout_verify_and_webhook_upgrade_plan_idempotently(): void
@@ -259,11 +265,11 @@ class Milestone2And3Test extends TestCase
         $reference = $checkoutRes->json('reference');
         $this->assertSame('starter', $business->fresh()->plan);
 
-        // 2. Verify callback upgrades business to growth
+        // 2. Verify callback upgrades business to business (canonical plan for growth alias)
         $verifyRes = $this->postJson('/api/billing/verify', ['reference' => $reference]);
         $verifyRes->assertOk()
             ->assertJsonPath('status', 'confirmed')
-            ->assertJsonPath('business.plan', 'growth');
+            ->assertJsonPath('business.plan', 'business');
 
         $this->assertSame('CUS_collectng_01', $business->fresh()->paystack_customer_code);
 

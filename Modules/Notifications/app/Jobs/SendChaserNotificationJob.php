@@ -65,6 +65,39 @@ class SendChaserNotificationJob implements ShouldQueue
             return;
         }
 
+        // Re-verify invoice state right before dispatching payment/overdue chasers
+        // so settled, voided, disputed, or paused invoices are never spammed after queueing/backoff.
+        $isPaymentChaser = $log->receipt_id === null
+            && in_array($log->event_type, ['payment_reminder', 'overdue_notice'], true);
+
+        if ($isPaymentChaser) {
+            $inv = $log->invoice;
+            if (
+                $inv->balance_kobo <= 0
+                || $inv->is_disputed
+                || $inv->chaser_paused
+                || in_array($inv->status, [\Modules\Invoicing\Models\Invoice::STATUS_PAID, \Modules\Invoicing\Models\Invoice::STATUS_VOID], true)
+            ) {
+                $log->update([
+                    'status' => ChaserLog::STATUS_LOGGED,
+                    'error_message' => 'Skipped dispatch: invoice was paid, voided, disputed, or paused before delivery.',
+                    'next_retry_at' => null,
+                ]);
+
+                return;
+            }
+        }
+
+        if (trim((string) $log->recipient) === '') {
+            $log->update([
+                'status' => ChaserLog::STATUS_FAILED,
+                'error_message' => 'Missing recipient contact for channel '.$log->channel.'.',
+                'next_retry_at' => null,
+            ]);
+
+            return;
+        }
+
         $paymentLink = rtrim($this->frontendBaseUrl, '/').'/i/'.$log->invoice->public_token;
         $options = $this->buildAdapterOptions($log);
 

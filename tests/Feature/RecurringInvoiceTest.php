@@ -189,7 +189,7 @@ class RecurringInvoiceTest extends TestCase
             'auto_send_email' => true,
         ]))->assertStatus(201)->json('recurring_invoice.id');
 
-        $this->artisan('collectng:run-recurring --sync')
+        $this->artisan('tynbook:run-recurring --sync')
             ->assertExitCode(0);
 
         $dueSchedule = RecurringInvoice::where('uuid', $dueScheduleId)->firstOrFail();

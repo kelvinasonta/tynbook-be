@@ -367,7 +367,7 @@ class EarlyDiscountAndLateFeeTest extends TestCase
             ],
         ])->assertStatus(201)->json('invoice.id');
 
-        $this->artisan('collectng:apply-late-fees')->assertExitCode(0);
+        $this->artisan('tynbook:apply-late-fees')->assertExitCode(0);
 
         $this->assertSame(0, Invoice::where('uuid', $withinGraceId)->firstOrFail()->late_fee_kobo);
 
@@ -377,7 +377,7 @@ class EarlyDiscountAndLateFeeTest extends TestCase
         $this->assertSame(Invoice::STATUS_OVERDUE, $autoInv->status);
 
         // Running the command again is idempotent (no duplicate fee)
-        $this->artisan('collectng:apply-late-fees')->assertExitCode(0);
+        $this->artisan('tynbook:apply-late-fees')->assertExitCode(0);
         $this->assertSame(15_000_00, $autoInv->fresh()->late_fee_kobo);
     }
 

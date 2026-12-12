@@ -5,6 +5,7 @@ namespace Modules\Subscription\Actions;
 use Modules\Workspace\Models\Business;
 use Modules\Subscription\Models\SubscriptionPayment;
 use Modules\Auth\Models\User;
+use Modules\Payments\Services\PaymentGatewayManager;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Subscription\Services\EntitlementService;
 use Modules\Payments\Services\PaystackService;
@@ -18,6 +19,7 @@ class CheckoutSubscriptionAction
     public function __construct(
         private readonly EntitlementService $entitlements,
         private readonly PaystackService $paystack,
+        private readonly PaymentGatewayManager $gateways,
         private readonly AuditLogger $audit,
     ) {}
 
@@ -61,11 +63,12 @@ class CheckoutSubscriptionAction
             : (int) $planConfig['price_kobo'];
 
         $reference = 'CNG-SUB-'.$business->id.'-'.strtoupper(Str::random(10));
+        $gateway = $this->gateways->resolve(isset($validated['provider']) ? (string) $validated['provider'] : null);
 
-        if (! $this->paystack->isConfigured()) {
+        if (! $gateway->isConfigured()) {
             if (! app()->environment(['local', 'testing']) && ! config('billing.allow_sandbox', false)) {
                 return response()->json([
-                    'message' => 'Paystack payment credentials are not configured on the server.',
+                    'message' => "{$gateway->label()} payment credentials are not configured on the server.",
                 ], 503);
             }
 
@@ -78,7 +81,7 @@ class CheckoutSubscriptionAction
                 'reference' => $reference,
                 'provider' => 'sandbox',
                 'status' => SubscriptionPayment::STATUS_PENDING,
-                'metadata' => ['mode' => 'sandbox', 'billing_cycle' => $billingCycle],
+                'metadata' => ['mode' => 'sandbox', 'billing_cycle' => $billingCycle, 'requested_provider' => $gateway->key()],
             ]);
 
             $updatedBusiness = $this->paystack->activateSubscriptionPayment($subPayment);
@@ -92,6 +95,7 @@ class CheckoutSubscriptionAction
 
             return response()->json([
                 'mode' => 'sandbox',
+                'provider' => 'sandbox',
                 'business' => $updatedBusiness,
                 'usage' => $this->entitlements->usageSummary($updatedBusiness),
                 'subscription_payment' => $subPayment->fresh(),
@@ -105,25 +109,6 @@ class CheckoutSubscriptionAction
             : '/billing';
         $callbackUrl = rtrim($callbackBase, '/').$callbackPath;
 
-        $payload = [
-            'email' => $actor->email,
-            'amount' => $amountKobo,
-            'reference' => $reference,
-            'callback_url' => $callbackUrl,
-            'metadata' => [
-                'purpose' => 'saas_subscription',
-                'business_id' => $business->id,
-                'user_id' => $actor->id,
-                'plan' => $planId,
-                'billing_cycle' => $billingCycle,
-            ],
-        ];
-
-        $planCode = $billingCycle === 'monthly' ? $this->paystack->planCodeFor($planId) : null;
-        if ($planCode !== null) {
-            $payload['plan'] = $planCode;
-        }
-
         $subPayment = SubscriptionPayment::create([
             'business_id' => $business->id,
             'user_id' => $actor->id,
@@ -131,15 +116,36 @@ class CheckoutSubscriptionAction
             'billing_period' => $billingCycle,
             'amount_kobo' => $amountKobo,
             'reference' => $reference,
-            'provider' => 'paystack',
+            'provider' => $gateway->key(),
             'status' => SubscriptionPayment::STATUS_PENDING,
-            'metadata' => ['plan_code' => $planCode, 'billing_cycle' => $billingCycle],
+            'metadata' => ['billing_cycle' => $billingCycle, 'provider' => $gateway->key()],
         ]);
 
         try {
-            $data = $this->paystack->initializeTransaction($payload);
+            $init = $gateway->initializeCheckout([
+                'reference' => $reference,
+                'email' => $actor->email,
+                'customer_name' => $actor->name ?: $business->name,
+                'amount_kobo' => $amountKobo,
+                'currency' => 'NGN',
+                'callback_url' => $callbackUrl,
+                'cancel_url' => $callbackUrl,
+                'plan' => $planId,
+                'billing_cycle' => $billingCycle,
+                'metadata' => [
+                    'purpose' => 'saas_subscription',
+                    'business_id' => $business->id,
+                    'user_id' => $actor->id,
+                    'plan' => $planId,
+                    'billing_cycle' => $billingCycle,
+                ],
+            ]);
         } catch (RuntimeException $e) {
-            $safeMsg = SecurityHelpers::redactSecrets($e->getMessage(), [(string) config('services.paystack.secret_key')]);
+            $safeMsg = SecurityHelpers::redactSecrets($e->getMessage(), [
+                (string) config('services.paystack.secret_key'),
+                (string) config('services.bachs.secret_key'),
+                (string) config('services.flutterwave.secret_key'),
+            ]);
             $subPayment->update([
                 'status' => SubscriptionPayment::STATUS_FAILED,
                 'failure_reason' => Str::limit($safeMsg, 250, ''),
@@ -149,10 +155,16 @@ class CheckoutSubscriptionAction
             return response()->json(['message' => $safeMsg], 502);
         }
 
-        $authUrl = (string) ($data['authorization_url'] ?? '');
-        $subPayment->update(['authorization_url' => $authUrl]);
+        $authUrl = (string) ($init['authorization_url'] ?? '');
+        $subPayment->update([
+            'authorization_url' => $authUrl,
+            'metadata' => array_merge($subPayment->metadata ?? [], [
+                'provider_reference' => $init['provider_reference'] ?? $reference,
+            ]),
+        ]);
 
         $this->audit->log($business, $actor, 'subscription.checkout_initialized', $subPayment, [
+            'provider' => $gateway->key(),
             'plan' => $planId,
             'billing_cycle' => $billingCycle,
             'amount_kobo' => $amountKobo,
@@ -160,7 +172,8 @@ class CheckoutSubscriptionAction
         ], $ipAddress);
 
         return response()->json([
-            'mode' => 'paystack',
+            'mode' => $gateway->key(),
+            'provider' => $gateway->key(),
             'authorization_url' => $authUrl,
             'reference' => $reference,
             'subscription_payment' => $subPayment->fresh(),

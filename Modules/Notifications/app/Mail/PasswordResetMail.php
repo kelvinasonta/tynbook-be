@@ -5,12 +5,13 @@ namespace Modules\Notifications\Mail;
 use Modules\Auth\Models\User;
 use Modules\Notifications\Services\EmailTemplateService;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class PasswordResetMail extends Mailable
+class PasswordResetMail extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
@@ -38,7 +39,7 @@ class PasswordResetMail extends Mailable
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => 'CollectNG',
+                'brandName' => 'TynBook',
             ],
         );
     }

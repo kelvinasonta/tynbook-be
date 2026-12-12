@@ -77,6 +77,17 @@ class ProjectManagementController extends Controller
         ]);
     }
 
+    public function destroyMilestone(Request $request, int $projectId, int $milestoneId): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeModule($business, 'operations');
+        $this->authorizePermission($request, $business, 'operations.edit');
+
+        return response()->json([
+            'project' => $this->pm->deleteMilestone($business, $request->user(), $projectId, $milestoneId),
+        ]);
+    }
+
     public function storeTimeLog(Request $request, int $projectId): JsonResponse
     {
         $business = $this->business($request);
@@ -95,6 +106,17 @@ class ProjectManagementController extends Controller
         return response()->json([
             'project' => $this->pm->logTime($business, $request->user(), $projectId, $data),
         ], 201);
+    }
+
+    public function destroyTimeLog(Request $request, int $projectId, int $timeLogId): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeModule($business, 'operations');
+        $this->authorizePermission($request, $business, 'operations.edit');
+
+        return response()->json([
+            'project' => $this->pm->deleteTimeLog($business, $request->user(), $projectId, $timeLogId),
+        ]);
     }
 
     public function storeComment(Request $request, int $projectId): JsonResponse

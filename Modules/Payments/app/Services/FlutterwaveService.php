@@ -1,0 +1,160 @@
+<?php
+
+namespace Modules\Payments\Services;
+
+use Illuminate\Support\Facades\Http;
+use Modules\Payments\Contracts\PaymentGatewayInterface;
+use RuntimeException;
+
+class FlutterwaveService implements PaymentGatewayInterface
+{
+    public function key(): string
+    {
+        return 'flutterwave';
+    }
+
+    public function label(): string
+    {
+        return 'Flutterwave';
+    }
+
+    public function isConfigured(?string $secretKey = null): bool
+    {
+        return trim((string) ($secretKey ?? config('services.flutterwave.secret_key'))) !== '';
+    }
+
+    public function baseUrl(): string
+    {
+        return rtrim((string) config('services.flutterwave.base_url', 'https://api.flutterwave.com/v3'), '/');
+    }
+
+    public function planIdFor(?string $planId): ?string
+    {
+        $id = match ($planId) {
+            'growth' => config('services.flutterwave.growth_plan_id') ?: config('services.flutterwave.business_plan_id'),
+            'business' => config('services.flutterwave.business_plan_id') ?: config('services.flutterwave.growth_plan_id'),
+            'enterprise' => config('services.flutterwave.enterprise_plan_id'),
+            default => null,
+        };
+
+        $trimmed = trim((string) $id);
+
+        return $trimmed !== '' ? $trimmed : null;
+    }
+
+    public function initializeCheckout(array $params): array
+    {
+        $secret = trim((string) config('services.flutterwave.secret_key'));
+        if ($secret === '') {
+            throw new RuntimeException('Flutterwave secret key is not configured.');
+        }
+
+        $currency = strtoupper((string) ($params['currency'] ?? 'NGN'));
+        $amountMajor = round(((int) $params['amount_kobo']) / 100, 2);
+        $reference = (string) $params['reference'];
+        $callbackUrl = (string) $params['callback_url'];
+        $separator = str_contains($callbackUrl, '?') ? '&' : '?';
+        $redirectUrl = $callbackUrl.$separator.'reference='.urlencode($reference).'&provider=flutterwave';
+
+        $payload = [
+            'tx_ref' => $reference,
+            'amount' => $amountMajor,
+            'currency' => $currency,
+            'redirect_url' => $redirectUrl,
+            'customer' => [
+                'email' => (string) $params['email'],
+                'name' => (string) ($params['customer_name'] ?? 'TynBook Customer'),
+            ],
+            'customizations' => [
+                'title' => 'TynBook Billing',
+                'description' => 'TynBook Subscription & Invoice Payment',
+            ],
+            'meta' => array_merge($params['metadata'] ?? [], [
+                'reference' => $reference,
+            ]),
+        ];
+
+        $planId = ($params['billing_cycle'] ?? 'monthly') === 'monthly'
+            ? $this->planIdFor($params['plan'] ?? null)
+            : null;
+        if ($planId !== null) {
+            $payload['payment_plan'] = $planId;
+        }
+
+        $response = Http::withToken($secret)
+            ->acceptJson()
+            ->timeout(20)
+            ->post($this->baseUrl().'/payments', $payload);
+
+        if ($response->failed() || strtolower((string) $response->json('status')) !== 'success') {
+            $msg = (string) ($response->json('message') ?? 'Flutterwave payment initialization failed.');
+            throw new RuntimeException($msg);
+        }
+
+        $link = (string) ($response->json('data.link') ?? '');
+        if ($link === '') {
+            throw new RuntimeException('Flutterwave did not return a payment link.');
+        }
+
+        return [
+            'authorization_url' => $link,
+            'provider_reference' => $reference,
+            'raw' => (array) ($response->json('data') ?? []),
+        ];
+    }
+
+    public function verifyTransaction(string $reference, ?string $providerReference = null): array
+    {
+        $secret = trim((string) config('services.flutterwave.secret_key'));
+        if ($secret === '') {
+            throw new RuntimeException('Flutterwave secret key is not configured.');
+        }
+
+        $response = Http::withToken($secret)
+            ->acceptJson()
+            ->timeout(20)
+            ->get($this->baseUrl().'/transactions/verify_by_reference', [
+                'tx_ref' => $reference,
+            ]);
+
+        if ($response->failed() || strtolower((string) $response->json('status')) !== 'success') {
+            $msg = (string) ($response->json('message') ?? 'Unable to verify Flutterwave transaction.');
+            throw new RuntimeException($msg);
+        }
+
+        $data = (array) ($response->json('data') ?? []);
+        $rawStatus = strtolower((string) ($data['status'] ?? 'pending'));
+        $normalizedStatus = match ($rawStatus) {
+            'successful', 'success', 'completed' => 'success',
+            'failed', 'cancelled', 'canceled', 'abandoned' => 'failed',
+            default => 'pending',
+        };
+
+        // Flutterwave returns amount in major units (NGN) -> convert to integer kobo
+        $amountMajor = (float) ($data['amount'] ?? 0);
+        $amountKobo = (int) round($amountMajor * 100);
+        $currency = strtoupper((string) ($data['currency'] ?? 'NGN'));
+
+        return [
+            'status' => $normalizedStatus,
+            'amount_kobo' => $amountKobo,
+            'currency' => $currency,
+            'gateway_response' => (string) ($data['processor_response'] ?? $rawStatus),
+            'customer_code' => isset($data['customer']['id']) ? (string) $data['customer']['id'] : null,
+            'subscription_code' => isset($data['plan']) ? (string) $data['plan'] : null,
+            'raw' => $data,
+        ];
+    }
+
+    public function verifyWebhookHash(string $verifHashHeader, ?string $configuredHash = null): bool
+    {
+        $expected = trim((string) ($configuredHash ?? config('services.flutterwave.webhook_hash')));
+        $provided = trim($verifHashHeader);
+
+        if ($expected === '' || $provided === '') {
+            return false;
+        }
+
+        return hash_equals($expected, $provided);
+    }
+}

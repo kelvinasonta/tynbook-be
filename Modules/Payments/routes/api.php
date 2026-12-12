@@ -1,11 +1,16 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Modules\Payments\Http\Controllers\BachsWebhookController;
+use Modules\Payments\Http\Controllers\FlutterwaveWebhookController;
 use Modules\Payments\Http\Controllers\PaymentController;
 use Modules\Payments\Http\Controllers\PaystackWebhookController;
 
-Route::post('/webhooks/paystack', [PaystackWebhookController::class, 'handle'])
-    ->middleware('throttle:60,1');
+Route::middleware('throttle:60,1')->group(function (): void {
+    Route::post('/webhooks/paystack', [PaystackWebhookController::class, 'handle']);
+    Route::post('/webhooks/bachs', [BachsWebhookController::class, 'handle']);
+    Route::post('/webhooks/flutterwave', [FlutterwaveWebhookController::class, 'handle']);
+});
 
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/invoices/{invoice}/payments', [PaymentController::class, 'store']);

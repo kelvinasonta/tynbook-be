@@ -248,6 +248,14 @@ class ProjectManagementService
             ];
         });
 
+        $memberRateMap = $project->members->pluck('hourly_rate_kobo', 'user_id');
+        $billableHours = round((float) $project->timeLogs->where('is_billable', true)->sum('hours'), 2);
+        $estimatedLaborCostKobo = (int) round(
+            $project->timeLogs
+                ->where('is_billable', true)
+                ->sum(fn (ProjectTimeLog $tl): float => ((float) $tl->hours) * (int) ($memberRateMap->get($tl->user_id) ?? 0))
+        );
+
         return [
             'id' => $project->id,
             'name' => $project->name,
@@ -262,6 +270,8 @@ class ProjectManagementService
             'done_tasks_count' => $doneTasks,
             'progress_percent' => $progress,
             'total_hours_logged' => round((float) $project->timeLogs->sum('hours'), 2),
+            'billable_hours' => $billableHours,
+            'estimated_labor_cost_kobo' => $estimatedLaborCostKobo,
             'tasks' => $tasks,
             'members' => $members,
             'milestones' => $project->milestones->sortBy('due_date')->values(),
@@ -394,6 +404,16 @@ class ProjectManagementService
         return $this->hydrateProjectDetail($business, $project, $actor);
     }
 
+    public function deleteMilestone(Business $business, User $actor, int $projectId, int $milestoneId): array
+    {
+        $project = Project::findOrFail($projectId);
+        $this->assertProjectCapability($business, $actor, $project, 'can_edit_milestones', 'Only project leads or admins can delete milestones.');
+
+        ProjectMilestone::where('project_id', $project->id)->whereKey($milestoneId)->firstOrFail()->delete();
+
+        return $this->hydrateProjectDetail($business, $project, $actor);
+    }
+
     /**
      * @param  array<string, mixed>  $data
      */
@@ -411,6 +431,21 @@ class ProjectManagementService
             'is_billable' => (bool) ($data['is_billable'] ?? true),
             'description' => $data['description'] ?? null,
         ]);
+
+        return $this->hydrateProjectDetail($business, $project, $actor);
+    }
+
+    public function deleteTimeLog(Business $business, User $actor, int $projectId, int $timeLogId): array
+    {
+        $project = Project::findOrFail($projectId);
+        $log = ProjectTimeLog::where('project_id', $project->id)->whereKey($timeLogId)->firstOrFail();
+
+        $caps = $this->resolveProjectCapabilities($business, $actor, $project);
+        if ($log->user_id !== $actor->id && ! ($caps['can_manage_members'] ?? false)) {
+            throw new AuthorizationException('You can only delete your own time logs unless you are a project lead or admin.');
+        }
+
+        $log->delete();
 
         return $this->hydrateProjectDetail($business, $project, $actor);
     }
