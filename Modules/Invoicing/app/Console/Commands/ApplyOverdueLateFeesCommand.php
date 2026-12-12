@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 class ApplyOverdueLateFeesCommand extends Command
 {
-    protected $signature = 'collectng:apply-late-fees';
+    protected $signature = 'tynbook:apply-late-fees';
 
     protected $description = 'Apply overdue late fees to eligible formal invoices past their grace period';
 

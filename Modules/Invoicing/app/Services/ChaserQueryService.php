@@ -22,6 +22,41 @@ class ChaserQueryService
             ->get();
     }
 
+    public function paginateLogs(
+        Business $business,
+        ?string $status,
+        ?string $channel,
+        ?string $eventType,
+        ?string $search = null,
+        int $perPage = 50
+    ): LengthAwarePaginator {
+        $needle = trim((string) $search);
+
+        return ChaserLog::where('business_id', $business->id)
+            ->when($status && $status !== 'all', fn ($q) => $q->where('status', $status))
+            ->when($channel && $channel !== 'all', fn ($q) => $q->where('channel', $channel))
+            ->when($eventType && $eventType !== 'all', fn ($q) => $q->where('event_type', $eventType))
+            ->when($needle !== '', function ($q) use ($needle) {
+                $like = '%'.addcslashes($needle, '%_\\').'%';
+                $q->where(function ($sub) use ($like) {
+                    $sub->where('recipient', 'like', $like)
+                        ->orWhere('message_preview', 'like', $like)
+                        ->orWhereHas('invoice', fn ($iq) => $iq->where('invoice_number', 'like', $like))
+                        ->orWhereHas('customer', fn ($cq) => $cq
+                            ->where('name', 'like', $like)
+                            ->orWhere('company_name', 'like', $like));
+                });
+            })
+            ->with([
+                'invoice:id,invoice_number,net_payable_kobo,paid_kobo',
+                'customer:id,name,company_name',
+                'rule:id,name',
+            ])
+            ->latest('created_at')
+            ->latest('id')
+            ->paginate($perPage);
+    }
+
     /**
      * @return Collection<int, ChaserLog>
      */
@@ -40,7 +75,7 @@ class ChaserQueryService
                 'customer:id,name,company_name',
                 'rule:id,name',
             ])
-            ->latest('sent_at')
+            ->latest('created_at')
             ->latest('id')
             ->limit(100)
             ->get();

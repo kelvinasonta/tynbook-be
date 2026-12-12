@@ -121,19 +121,57 @@ class ChaserController extends Controller
         ]);
     }
 
+    public function deleteRule(
+        Request $request,
+        ChaserRule $chaserRule,
+        AuditLogger $audit
+    ): JsonResponse {
+        $business = $this->business($request);
+        $this->assertBelongsToBusiness($chaserRule->business_id, $business);
+        $this->authorizePermission($request, $business, 'templates.edit');
+
+        $ruleName = $chaserRule->name;
+        $chaserRule->delete();
+
+        $audit->log($business, $request->user(), 'chaser.rule_deleted', null, [
+            'rule_name' => $ruleName,
+        ], $request->ip());
+
+        return response()->json(['message' => 'Chaser rule deleted.']);
+    }
+
+    public function upcoming(Request $request, ChaserService $chasers): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizePermission($request, $business, 'templates.view');
+        $frontendUrl = SecurityHelpers::resolveTrustedFrontendUrl((string) $request->query('frontend_url', ''));
+
+        $items = $chasers->previewUpcomingChasers($business, $frontendUrl);
+
+        return response()->json([
+            'upcoming' => $items,
+            'count' => count($items),
+        ]);
+    }
+
     public function logs(Request $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'templates.view');
 
-        $logs = $this->chaserQuery->listLogs(
+        $paginator = $this->chaserQuery->paginateLogs(
             $business,
             is_string($request->query('status')) ? $request->query('status') : null,
             is_string($request->query('channel')) ? $request->query('channel') : null,
             is_string($request->query('event_type')) ? $request->query('event_type') : null,
+            is_string($request->query('search')) ? $request->query('search') : null,
+            $this->perPage($request, 50),
         );
 
-        return response()->json(['logs' => $logs]);
+        return response()->json([
+            'logs' => $paginator->items(),
+            'meta' => $this->paginationMeta($paginator),
+        ]);
     }
 
     public function runNow(Request $request, ChaserService $chasers): JsonResponse

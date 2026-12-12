@@ -4,6 +4,7 @@ namespace Modules\Invoicing\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\Invoicing\Console\Commands\ApplyOverdueLateFeesCommand;
+use Modules\Invoicing\Console\Commands\DispatchScheduledInvoicesCommand;
 use Modules\Invoicing\Console\Commands\RunChasersCommand;
 use Modules\Invoicing\Console\Commands\RunRecurringInvoicesCommand;
 use Nwidart\Modules\Support\ModuleServiceProvider;
@@ -27,6 +28,7 @@ class InvoicingServiceProvider extends ModuleServiceProvider
      */
     protected array $commands = [
         ApplyOverdueLateFeesCommand::class,
+        DispatchScheduledInvoicesCommand::class,
         RunChasersCommand::class,
         RunRecurringInvoicesCommand::class,
     ];

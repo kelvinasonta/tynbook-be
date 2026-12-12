@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 class RunChasersCommand extends Command
 {
-    protected $signature = 'collectng:run-chasers';
+    protected $signature = 'tynbook:run-chasers';
 
     protected $description = 'Dispatch due automated WhatsApp/email payment reminders across all businesses';
 

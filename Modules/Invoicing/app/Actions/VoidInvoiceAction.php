@@ -23,6 +23,10 @@ class VoidInvoiceAction
         User $actor,
         ?string $ipAddress = null
     ): Invoice|JsonResponse {
+        if ($invoice->status === Invoice::STATUS_VOID) {
+            return response()->json(['message' => 'Invoice is already voided.'], 422);
+        }
+
         $gate = $this->approvalWorkflows->evaluateGate(
             $business,
             $actor,
@@ -49,10 +53,14 @@ class VoidInvoiceAction
 
         $voided = DB::transaction(function () use ($invoice): ?Invoice {
             $locked = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
-            if ($locked->paid_kobo > 0 || $locked->payments()->where('status', 'confirmed')->exists()) {
+            if ($locked->status === Invoice::STATUS_VOID || $locked->paid_kobo > 0 || $locked->payments()->where('status', 'confirmed')->exists()) {
                 return null;
             }
-            $locked->update(['status' => Invoice::STATUS_VOID]);
+            $locked->update([
+                'status' => Invoice::STATUS_VOID,
+                'chaser_paused' => true,
+                'scheduled_send_at' => null,
+            ]);
 
             return $locked->fresh();
         });

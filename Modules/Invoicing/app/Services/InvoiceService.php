@@ -72,7 +72,7 @@ class InvoiceService
 
             $isQuoteLike = $docType !== Invoice::DOC_INVOICE;
             $scheduledSendAt = ! $isQuoteLike && ! empty($data['scheduled_send_at'])
-                ? \Carbon\Carbon::parse((string) $data['scheduled_send_at'])
+                ? \Carbon\Carbon::parse((string) $data['scheduled_send_at'])->utc()
                 : null;
             $markSent = ! empty($data['mark_sent']) && $scheduledSendAt === null;
 
@@ -852,6 +852,7 @@ class InvoiceService
                 $locked->update([
                     'status' => Invoice::STATUS_SENT,
                     'sent_at' => now(),
+                    'scheduled_send_at' => null,
                 ]);
                 $this->recalculateInvoiceStatus($locked->fresh());
             }

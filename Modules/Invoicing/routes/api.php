@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Inventory\Http\Controllers\CatalogItemController;
 use Modules\Invoicing\Http\Controllers\ChaserController;
+use Modules\Invoicing\Http\Controllers\InvoiceAiController;
 use Modules\Invoicing\Http\Controllers\InvoiceController;
 use Modules\Invoicing\Http\Controllers\PublicInvoiceController;
 use Modules\Invoicing\Http\Controllers\QuoteController;
@@ -44,6 +45,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/invoices/export/csv', [InvoiceController::class, 'exportCsv']);
     Route::post('/invoices/import/inspect', [InvoiceController::class, 'inspectImport']);
     Route::post('/invoices/import', [InvoiceController::class, 'import']);
+    Route::post('/invoices/ai/draft', [InvoiceAiController::class, 'draft'])->middleware('throttle:20,1');
     Route::post('/invoices', [InvoiceController::class, 'store']);
     Route::get('/invoices/{invoice}', [InvoiceController::class, 'show']);
     Route::put('/invoices/{invoice}', [InvoiceController::class, 'update']);
@@ -60,6 +62,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/invoices/{invoice}/void', [InvoiceController::class, 'void']);
     Route::post('/invoices/{invoice}/dispute', [InvoiceController::class, 'dispute']);
     Route::patch('/invoices/{invoice}/chaser-pause', [InvoiceController::class, 'setChaserPause']);
+    Route::patch('/invoices/{invoice}/schedule', [InvoiceController::class, 'setSchedule']);
     Route::post('/invoices/{invoice}/wht-credit-note', [InvoiceController::class, 'whtCreditNote']);
     Route::post('/invoices/{invoice}/apply-late-fee', [InvoiceController::class, 'applyLateFee']);
     Route::patch('/invoices/{invoice}/payment-terms', [InvoiceController::class, 'updateDraftPaymentTerms']);
@@ -93,6 +96,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/chasers/rules', [ChaserController::class, 'rules']);
     Route::post('/chasers/rules', [ChaserController::class, 'storeRule']);
     Route::patch('/chasers/rules/{chaserRule}', [ChaserController::class, 'updateRule']);
+    Route::delete('/chasers/rules/{chaserRule}', [ChaserController::class, 'deleteRule']);
+    Route::get('/chasers/upcoming', [ChaserController::class, 'upcoming']);
     Route::get('/chasers/logs', [ChaserController::class, 'logs']);
     Route::post('/chasers/logs/{chaserLog}/retry', [ChaserController::class, 'retryLog']);
     Route::get('/chasers/settings', [ChaserController::class, 'channelSettings']);
