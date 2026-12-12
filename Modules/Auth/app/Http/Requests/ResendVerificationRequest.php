@@ -17,9 +17,14 @@ class ResendVerificationRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        if ($this->has('email')) {
+        $email = $this->input('email');
+        if (! $email && ($tokenUser = auth('sanctum')->user())) {
+            $email = $tokenUser->email;
+        }
+
+        if ($email) {
             $this->merge([
-                'email' => strtolower(trim((string) $this->input('email'))),
+                'email' => strtolower(trim((string) $email)),
             ]);
         }
     }

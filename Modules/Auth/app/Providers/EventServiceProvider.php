@@ -3,6 +3,8 @@
 namespace Modules\Auth\Providers;
 
 use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
+use Modules\Auth\Events\EmailVerificationRequested;
+use Modules\Auth\Listeners\SendEmailVerificationListener;
 
 class EventServiceProvider extends ServiceProvider
 {
@@ -15,7 +17,11 @@ class EventServiceProvider extends ServiceProvider
      *
      * @var array<string, array<int, string>>
      */
-    protected $listen = [];
+    protected $listen = [
+        EmailVerificationRequested::class => [
+            SendEmailVerificationListener::class,
+        ],
+    ];
 
     /**
      * Keep Laravel's email verification listener from being registered once more for this module.
