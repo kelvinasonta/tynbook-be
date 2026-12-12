@@ -7,6 +7,7 @@ use Modules\Workspace\Models\TeamInvitation;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Workspace\Services\TeamService;
+use Illuminate\Support\Str;
 
 class ResendInvitationAction
 {
@@ -25,14 +26,21 @@ class ResendInvitationAction
         ?string $frontendUrl,
         ?string $ip,
     ): array {
-        if ($invitation->status !== TeamInvitation::STATUS_PENDING) {
-            abort(422, 'Only pending invitations can be resent.');
+        if (! in_array($invitation->status, [TeamInvitation::STATUS_PENDING, TeamInvitation::STATUS_EXPIRED], true)) {
+            abort(422, 'Only pending or expired invitations can be resent.');
         }
 
-        $invitation->update([
+        $updates = [
+            'status' => TeamInvitation::STATUS_PENDING,
             'expires_at' => now()->addDays(7),
             'last_sent_at' => now(),
-        ]);
+        ];
+
+        if ($invitation->status === TeamInvitation::STATUS_EXPIRED || ($invitation->expires_at && $invitation->expires_at->isPast())) {
+            $updates['token'] = Str::random(48);
+        }
+
+        $invitation->update($updates);
 
         $emailSent = false;
         $acceptUrl = $this->teamService->dispatchInvitationEmail(

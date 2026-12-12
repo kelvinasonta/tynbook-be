@@ -72,7 +72,7 @@ class TeamService
     public function getPublicInvitation(string $token): array
     {
         $invitation = TeamInvitation::where('token', $token)
-            ->with(['business:id,name,logo_path,brand_color,accent_color,tagline,updated_at', 'inviter:id,name'])
+            ->with(['business:id,uuid,name,logo_path,brand_color,accent_color,tagline,updated_at', 'inviter:id,name'])
             ->firstOrFail();
 
         if ($invitation->status === TeamInvitation::STATUS_PENDING && $invitation->expires_at->isPast()) {
