@@ -9,7 +9,7 @@ use Illuminate\Console\Command;
 
 class RunTenantsRestoreCommand extends Command
 {
-    protected $signature = 'collectng:tenants-restore {backup_id : Backup ID to restore}';
+    protected $signature = 'tynbook:tenants-restore {backup_id : Backup ID to restore}';
 
     protected $description = 'Restore an isolated company tenant backup snapshot';
 

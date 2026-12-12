@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class RunTenantsMigrateCommand extends Command
 {
-    protected $signature = 'collectng:tenants-migrate {--business= : Specific business ID}';
+    protected $signature = 'tynbook:tenants-migrate {--business= : Specific business ID}';
 
     protected $description = 'Run tenant schema migrations across all provisioned company databases';
 

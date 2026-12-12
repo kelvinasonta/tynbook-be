@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class RunTenantsBackupCommand extends Command
 {
-    protected $signature = 'collectng:tenants-backup {business_id : Business ID to back up}';
+    protected $signature = 'tynbook:tenants-backup {business_id : Business ID to back up}';
 
     protected $description = 'Create a portable backup snapshot of a company isolated tenant tables';
 

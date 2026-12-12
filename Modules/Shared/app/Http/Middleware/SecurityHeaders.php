@@ -36,7 +36,6 @@ class SecurityHeaders
             || $request->headers->has('Authorization')
             || $request->headers->has('X-Organization-Id')
             || $request->headers->has('X-Business-Id')
-            || $request->is('spa-auth/*')
         ) {
             $response->headers->set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
             $response->headers->set('Pragma', 'no-cache');
