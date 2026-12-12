@@ -297,7 +297,11 @@ class InventoryController extends Controller
             'items.*.lot_number' => ['nullable', 'string', 'max:64'],
         ]);
 
-        $transfer = $this->transfers->createTransfer($business, $request->user(), $data, $request->ip());
+        try {
+            $transfer = $this->transfers->createTransfer($business, $request->user(), $data, $request->ip());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         return response()->json(['transfer' => $transfer], 201);
     }
@@ -308,9 +312,13 @@ class InventoryController extends Controller
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.transfer');
 
-        return response()->json([
-            'transfer' => $this->transfers->dispatchTransfer($business, $request->user(), $transferId, $request->ip()),
-        ]);
+        try {
+            $transfer = $this->transfers->dispatchTransfer($business, $request->user(), $transferId, $request->ip());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['transfer' => $transfer]);
     }
 
     public function receiveTransfer(Request $request, int $transferId): JsonResponse
@@ -325,9 +333,13 @@ class InventoryController extends Controller
             'items.*.quantity_received' => ['required', 'numeric', 'min:0'],
         ]);
 
-        return response()->json([
-            'transfer' => $this->transfers->receiveTransfer($business, $request->user(), $transferId, $data['items'] ?? null, $request->ip()),
-        ]);
+        try {
+            $transfer = $this->transfers->receiveTransfer($business, $request->user(), $transferId, $data['items'] ?? null, $request->ip());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['transfer' => $transfer]);
     }
 
     public function approvePurchaseOrder(Request $request, int $poId): JsonResponse
@@ -336,9 +348,13 @@ class InventoryController extends Controller
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'purchase_orders.approve');
 
-        return response()->json([
-            'purchase_order' => $this->procurement->approvePurchaseOrder($business, $request->user(), $poId, $request->ip()),
-        ]);
+        try {
+            $po = $this->procurement->approvePurchaseOrder($business, $request->user(), $poId, $request->ip());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['purchase_order' => $po]);
     }
 
     public function sendPurchaseOrder(Request $request, int $poId): JsonResponse
@@ -347,9 +363,13 @@ class InventoryController extends Controller
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.edit');
 
-        return response()->json([
-            'purchase_order' => $this->procurement->sendPurchaseOrder($business, $request->user(), $poId, $request->ip()),
-        ]);
+        try {
+            $po = $this->procurement->sendPurchaseOrder($business, $request->user(), $poId, $request->ip());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['purchase_order' => $po]);
     }
 
     public function threeWayMatchPurchaseOrder(Request $request, int $poId): JsonResponse
@@ -414,9 +434,13 @@ class InventoryController extends Controller
             'items.*.notes' => ['nullable', 'string', 'max:255'],
         ]);
 
-        return response()->json([
-            'stock_count' => $this->wms->submitStockCount($countId, $data['items']),
-        ]);
+        try {
+            $stockCount = $this->wms->submitStockCount($countId, $data['items']);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['stock_count' => $stockCount]);
     }
 
     public function approveStockCount(Request $request, int $countId): JsonResponse
@@ -425,9 +449,13 @@ class InventoryController extends Controller
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.approve_counts');
 
-        return response()->json([
-            'stock_count' => $this->wms->approveStockCount($business, $request->user(), $countId, $request->ip()),
-        ]);
+        try {
+            $stockCount = $this->wms->approveStockCount($business, $request->user(), $countId, $request->ip());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['stock_count' => $stockCount]);
     }
 
     public function listLots(Request $request): JsonResponse
