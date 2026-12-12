@@ -153,8 +153,14 @@ class InvoiceController extends Controller
             return response()->json(['message' => 'Cannot edit a paid or voided invoice.'], 422);
         }
 
+        try {
+            $updated = $action->execute($business, $invoice, $request->user(), $request->validated(), $request->ip());
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
         return response()->json([
-            'invoice' => $action->execute($business, $invoice, $request->user(), $request->validated(), $request->ip()),
+            'invoice' => $updated,
         ]);
     }
 
@@ -270,6 +276,51 @@ class InvoiceController extends Controller
         ]);
 
         $invoice->update(['chaser_paused' => (bool) $validated['chaser_paused']]);
+
+        return response()->json([
+            'invoice' => $invoice->fresh([
+                'customer',
+                'template',
+                'items',
+                'payments.receipt',
+                'chaserLogs.rule',
+            ]),
+        ]);
+    }
+
+    public function setSchedule(Request $request, Invoice $invoice, AuditLogger $audit): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->assertBelongsToBusiness($invoice->business_id, $business);
+        $this->authorizeAnyPermission($request, $business, ['invoices.send', 'invoices.edit']);
+
+        if ($invoice->document_type !== Invoice::DOC_INVOICE || $invoice->status !== Invoice::STATUS_DRAFT) {
+            return response()->json([
+                'message' => 'Only draft invoices can be scheduled or rescheduled.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'scheduled_send_at' => ['nullable', 'date', 'after:now'],
+        ]);
+
+        $scheduledAt = ! empty($validated['scheduled_send_at'])
+            ? \Carbon\Carbon::parse((string) $validated['scheduled_send_at'])->utc()
+            : null;
+
+        $invoice->update(['scheduled_send_at' => $scheduledAt]);
+
+        $audit->log(
+            $business,
+            $request->user(),
+            $scheduledAt ? 'invoice.scheduled' : 'invoice.schedule_cancelled',
+            $invoice,
+            [
+                'invoice_number' => $invoice->invoice_number,
+                'scheduled_send_at' => $scheduledAt?->toIso8601String(),
+            ],
+            $request->ip()
+        );
 
         return response()->json([
             'invoice' => $invoice->fresh([

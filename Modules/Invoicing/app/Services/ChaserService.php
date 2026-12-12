@@ -69,14 +69,22 @@ class ChaserService
     {
         $invoice->loadMissing(['customer', 'business']);
         $paymentLink = rtrim($frontendBaseUrl, '/').'/i/'.$invoice->public_token;
+        $today = now()->startOfDay();
+        $daysOverdue = $invoice->due_date->lt($today)
+            ? (int) $invoice->due_date->diffInDays($today)
+            : 0;
+        $currency = $invoice->currency ?: ($invoice->business->currency ?? 'NGN');
 
         $replacements = [
             '{{customer_name}}' => $invoice->customer->name,
             '{{company_name}}' => $invoice->customer->company_name ?: $invoice->customer->name,
             '{{business_name}}' => $invoice->business->name,
             '{{invoice_number}}' => $invoice->invoice_number,
-            '{{amount_due}}' => Money::formatNaira($invoice->balance_kobo),
+            '{{amount_due}}' => Money::formatCurrency($invoice->balance_kobo, $currency),
             '{{due_date}}' => $invoice->due_date->format('d M Y'),
+            '{{days_overdue}}' => (string) $daysOverdue,
+            '{{bank_name}}' => (string) ($invoice->business->bank_name ?? ''),
+            '{{account_number}}' => (string) ($invoice->business->account_number ?? ''),
             '{{payment_link}}' => $paymentLink,
         ];
 
@@ -119,7 +127,7 @@ class ChaserService
 
             $targetDueDate = $today->copy()->subDays($rule->trigger_days_offset)->toDateString();
 
-            $invoices = Invoice::query()
+            Invoice::query()
                 ->where('business_id', $rule->business_id)
                 ->where('document_type', Invoice::DOC_INVOICE)
                 ->where('is_disputed', false)
@@ -127,32 +135,159 @@ class ChaserService
                 ->whereIn('status', [Invoice::STATUS_SENT, Invoice::STATUS_PARTIAL, Invoice::STATUS_OVERDUE])
                 ->whereDate('due_date', '<=', $targetDueDate)
                 ->with(['customer', 'business'])
+                ->chunkById(200, function ($invoices) use ($rule, $eventType, $today, $frontendBaseUrl, &$dispatched): void {
+                    if ($invoices->isEmpty()) {
+                        return;
+                    }
+
+                    $invoiceIds = $invoices->pluck('id')->all();
+                    $overdueIds = $invoices
+                        ->filter(fn (Invoice $inv) => $inv->balance_kobo > 0 && $inv->due_date->lt($today) && $inv->status === Invoice::STATUS_SENT)
+                        ->pluck('id')
+                        ->all();
+
+                    if ($overdueIds !== []) {
+                        Invoice::whereIn('id', $overdueIds)->update(['status' => Invoice::STATUS_OVERDUE]);
+                    }
+
+                    $existingRuleInvoiceIds = ChaserLog::whereIn('invoice_id', $invoiceIds)
+                        ->where('chaser_rule_id', $rule->id)
+                        ->pluck('invoice_id')
+                        ->flip();
+
+                    $existingKeys = ChaserLog::where('business_id', $rule->business_id)
+                        ->whereIn('invoice_id', $invoiceIds)
+                        ->whereNotNull('idempotency_key')
+                        ->pluck('idempotency_key')
+                        ->flip();
+
+                    foreach ($invoices as $invoice) {
+                        if ($invoice->balance_kobo <= 0) {
+                            continue;
+                        }
+
+                        if (
+                            is_array($invoice->chaser_channels)
+                            && $invoice->chaser_channels !== []
+                            && ! in_array($rule->channel, $invoice->chaser_channels, true)
+                        ) {
+                            continue;
+                        }
+
+                        if (! MessagingDispatchService::isChannelAllowedForCustomer($invoice->customer, $rule->channel, $eventType)) {
+                            continue;
+                        }
+
+                        // Deduplicate: never send the same rule twice for the same invoice
+                        if ($existingRuleInvoiceIds->has($invoice->id)) {
+                            continue;
+                        }
+
+                        $idempotencyKey = sha1("{$rule->business_id}|{$invoice->id}|rule:{$rule->id}|{$rule->channel}|".$today->toDateString());
+                        if ($existingKeys->has($idempotencyKey)) {
+                            continue;
+                        }
+
+                        $recipient = trim($rule->channel === 'email'
+                            ? (string) ($invoice->customer?->email ?? '')
+                            : (string) ($invoice->customer?->whatsappDigits() ?: ($invoice->customer?->phone ?? '')));
+
+                        // Skip dispatching doomed jobs when customer has no contact for this channel
+                        if ($recipient === '') {
+                            continue;
+                        }
+
+                        $message = $this->renderTemplate($rule->template_body, $invoice, $frontendBaseUrl);
+
+                        $metadata = array_filter([
+                            'rule_name' => $rule->name,
+                            'trigger_days_offset' => $rule->trigger_days_offset,
+                            'template_name' => $rule->whatsapp_template_name ?: null,
+                            'template_language' => $rule->whatsapp_template_name
+                                ? ($rule->whatsapp_template_language ?: 'en')
+                                : null,
+                        ], fn ($value) => $value !== null);
+
+                        try {
+                            $log = ChaserLog::create([
+                                'business_id' => $rule->business_id,
+                                'invoice_id' => $invoice->id,
+                                'customer_id' => $invoice->customer_id,
+                                'chaser_rule_id' => $rule->id,
+                                'channel' => $rule->channel,
+                                'event_type' => $eventType,
+                                'idempotency_key' => $idempotencyKey,
+                                'recipient' => $recipient,
+                                'message_preview' => Str::limit($message, 1000, ''),
+                                'status' => ChaserLog::STATUS_QUEUED,
+                                'metadata' => $metadata !== [] ? $metadata : null,
+                                'attempts' => 0,
+                                'sent_at' => null,
+                            ]);
+                        } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+                            continue;
+                        }
+
+                        SendChaserNotificationJob::dispatch($log->id, $frontendBaseUrl);
+
+                        $dispatched++;
+                    }
+                });
+        }
+
+        return $dispatched;
+    }
+
+    /**
+     * Dry-run preview of invoices eligible for active chaser rules right now (without dispatching).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function previewUpcomingChasers(Business $business, string $frontendBaseUrl = 'http://localhost:5173', int $limit = 50): array
+    {
+        $today = now()->startOfDay();
+        $preview = [];
+
+        $rules = ChaserRule::query()
+            ->where('business_id', $business->id)
+            ->where('is_active', true)
+            ->orderBy('trigger_days_offset')
+            ->get();
+
+        foreach ($rules as $rule) {
+            $eventType = trim((string) ($rule->event_type ?? '')) !== ''
+                ? (string) $rule->event_type
+                : ($rule->trigger_days_offset > 0 ? 'overdue_notice' : 'payment_reminder');
+
+            if (! MessagingDispatchService::isChannelEnabledForOrg($business, $rule->channel, $eventType)) {
+                continue;
+            }
+
+            $targetDueDate = $today->copy()->subDays($rule->trigger_days_offset)->toDateString();
+
+            $invoices = Invoice::query()
+                ->where('business_id', $business->id)
+                ->where('document_type', Invoice::DOC_INVOICE)
+                ->where('is_disputed', false)
+                ->where('chaser_paused', false)
+                ->whereIn('status', [Invoice::STATUS_SENT, Invoice::STATUS_PARTIAL, Invoice::STATUS_OVERDUE])
+                ->whereDate('due_date', '<=', $targetDueDate)
+                ->with(['customer', 'business'])
+                ->limit($limit)
                 ->get();
 
             if ($invoices->isEmpty()) {
                 continue;
             }
 
-            $invoiceIds = $invoices->pluck('id')->all();
-            $existingRuleInvoiceIds = ChaserLog::whereIn('invoice_id', $invoiceIds)
+            $existingRuleInvoiceIds = ChaserLog::whereIn('invoice_id', $invoices->pluck('id')->all())
                 ->where('chaser_rule_id', $rule->id)
                 ->pluck('invoice_id')
                 ->flip();
 
-            $existingKeys = ChaserLog::where('business_id', $rule->business_id)
-                ->whereIn('invoice_id', $invoiceIds)
-                ->whereNotNull('idempotency_key')
-                ->pluck('idempotency_key')
-                ->flip();
-
             foreach ($invoices as $invoice) {
-                if ($invoice->balance_kobo <= 0) {
+                if ($invoice->balance_kobo <= 0 || $existingRuleInvoiceIds->has($invoice->id)) {
                     continue;
-                }
-
-                // Mark overdue if past due date
-                if ($invoice->due_date->lt($today) && $invoice->status === Invoice::STATUS_SENT) {
-                    $invoice->update(['status' => Invoice::STATUS_OVERDUE]);
                 }
 
                 if (
@@ -167,57 +302,34 @@ class ChaserService
                     continue;
                 }
 
-                // Deduplicate: never send the same rule twice for the same invoice
-                if ($existingRuleInvoiceIds->has($invoice->id)) {
-                    continue;
-                }
-
-                $idempotencyKey = sha1("{$rule->business_id}|{$invoice->id}|rule:{$rule->id}|{$rule->channel}|".$today->toDateString());
-                if ($existingKeys->has($idempotencyKey)) {
-                    continue;
-                }
-
-                $message = $this->renderTemplate($rule->template_body, $invoice, $frontendBaseUrl);
-
-                $metadata = array_filter([
-                    'rule_name' => $rule->name,
-                    'trigger_days_offset' => $rule->trigger_days_offset,
-                    'template_name' => $rule->whatsapp_template_name ?: null,
-                    'template_language' => $rule->whatsapp_template_name
-                        ? ($rule->whatsapp_template_language ?: 'en')
-                        : null,
-                ], fn ($value) => $value !== null);
-
-                $recipient = $rule->channel === 'email'
+                $recipient = trim($rule->channel === 'email'
                     ? (string) ($invoice->customer?->email ?? '')
-                    : (string) ($invoice->customer?->whatsappDigits() ?: ($invoice->customer?->phone ?? ''));
+                    : (string) ($invoice->customer?->whatsappDigits() ?: ($invoice->customer?->phone ?? '')));
 
-                try {
-                    $log = ChaserLog::create([
-                        'business_id' => $rule->business_id,
-                        'invoice_id' => $invoice->id,
-                        'customer_id' => $invoice->customer_id,
-                        'chaser_rule_id' => $rule->id,
-                        'channel' => $rule->channel,
-                        'event_type' => $eventType,
-                        'idempotency_key' => $idempotencyKey,
-                        'recipient' => $recipient,
-                        'message_preview' => Str::limit($message, 1000, ''),
-                        'status' => ChaserLog::STATUS_QUEUED,
-                        'metadata' => $metadata !== [] ? $metadata : null,
-                        'attempts' => 0,
-                        'sent_at' => now(),
-                    ]);
-                } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+                if ($recipient === '') {
                     continue;
                 }
 
-                SendChaserNotificationJob::dispatch($log->id, $frontendBaseUrl);
+                $preview[] = [
+                    'rule_id' => $rule->uuid ?? $rule->id,
+                    'rule_name' => $rule->name,
+                    'channel' => $rule->channel,
+                    'event_type' => $eventType,
+                    'invoice_id' => $invoice->uuid ?? $invoice->id,
+                    'invoice_number' => $invoice->invoice_number,
+                    'customer_name' => $invoice->customer?->name ?? 'Customer',
+                    'recipient' => $recipient,
+                    'balance_kobo' => $invoice->balance_kobo,
+                    'due_date' => $invoice->due_date->toDateString(),
+                    'message_preview' => Str::limit($this->renderTemplate($rule->template_body, $invoice, $frontendBaseUrl), 300),
+                ];
 
-                $dispatched++;
+                if (count($preview) >= $limit) {
+                    return $preview;
+                }
             }
         }
 
-        return $dispatched;
+        return $preview;
     }
 }

@@ -70,7 +70,7 @@ class PublicInvoiceService
                 'paid_at',
             ])
             ->with([
-                'business:id,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,vat_registered,einvoice_mode,updated_at',
+                'business:id,uuid,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,vat_registered,einvoice_mode,updated_at',
                 'customer:id,name,company_name,tin,address',
                 'template',
                 'items',
@@ -115,7 +115,7 @@ class PublicInvoiceService
         return Receipt::where('public_token', $token)
             ->whereHas('payment', fn ($q) => $q->where('status', Payment::STATUS_CONFIRMED))
             ->with([
-                'business:id,name,slug,rc_number,tin,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,updated_at',
+                'business:id,uuid,name,slug,rc_number,tin,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,updated_at',
                 'customer:id,name,company_name,email,phone,tin,address',
                 'invoice:id,invoice_number,public_token,issue_date,due_date,net_payable_kobo,paid_kobo,status',
                 'payment:id,amount_kobo,method,status,reference,payer_name,paid_at,verified_at',

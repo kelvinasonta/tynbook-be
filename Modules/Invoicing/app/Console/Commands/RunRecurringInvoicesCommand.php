@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 class RunRecurringInvoicesCommand extends Command
 {
-    protected $signature = 'collectng:run-recurring {--sync : Run synchronously instead of dispatching queued jobs}';
+    protected $signature = 'tynbook:run-recurring {--sync : Run synchronously instead of dispatching queued jobs}';
 
     protected $description = 'Generate or queue due recurring retainer invoices across all businesses';
 
