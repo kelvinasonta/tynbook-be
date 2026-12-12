@@ -5,13 +5,13 @@ namespace Modules\Auth\Services;
 use Modules\Auth\Actions\FindOrCreateSocialUserAction;
 use Modules\Workspace\Models\Business;
 use Modules\Auth\Models\User;
+use Modules\Shared\Services\CacheService;
 use Modules\Shared\Services\PermissionCatalog;
 use Modules\Workspace\Services\RoleService;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Socialite\Facades\Socialite;
@@ -25,6 +25,7 @@ class SocialAuthService
         private readonly FindOrCreateSocialUserAction $findOrCreateUser,
         private readonly TenantDatabaseManager $tenancy,
         private readonly RoleService $roleService,
+        private readonly CacheService $cache,
     ) {}
 
     /**
@@ -52,7 +53,6 @@ class SocialAuthService
 
         if (! $this->isConfigured($provider)) {
             $label = $provider === 'google' ? 'Google' : 'GitHub';
-            $envPrefix = strtoupper($provider);
             $message = "{$label} sign-in is unavailable";
 
             if ($request->expectsJson()) {
@@ -63,7 +63,7 @@ class SocialAuthService
         }
 
         $state = Str::random(48);
-        Cache::put("oauth_state:{$state}", [
+        $this->cache->put("oauth_state:{$state}", [
             'provider' => $provider,
             'mode' => $mode,
             'app_redirect' => $appRedirect,
@@ -81,7 +81,7 @@ class SocialAuthService
     {
         $provider = strtolower(trim($provider));
         $state = (string) $request->query('state', '');
-        $statePayload = $state !== '' ? Cache::pull("oauth_state:{$state}") : null;
+        $statePayload = $state !== '' ? $this->cache->pull("oauth_state:{$state}") : null;
         $mode = is_array($statePayload) && ($statePayload['mode'] ?? 'login') === 'register'
             ? 'register'
             : 'login';
@@ -166,7 +166,7 @@ class SocialAuthService
         $plainTextToken = $user->createToken('spa-token')->plainTextToken;
         $exchangeCode = Str::random(48);
 
-        Cache::put("oauth_exchange:{$exchangeCode}", [
+        $this->cache->put("oauth_exchange:{$exchangeCode}", [
             'token' => $plainTextToken,
             'is_new_user' => $isNewUser,
         ], now()->addMinutes(2));
@@ -185,7 +185,7 @@ class SocialAuthService
      */
     public function exchange(string $code): array|JsonResponse
     {
-        $payload = Cache::pull('oauth_exchange:' . $code);
+        $payload = $this->cache->pull('oauth_exchange:' . $code);
         if (! is_array($payload) || empty($payload['token'])) {
             return response()->json([
                 'message' => 'Your social sign-in session expired or was already used. Please try again.',
