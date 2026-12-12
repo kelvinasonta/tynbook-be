@@ -159,7 +159,7 @@ class Business extends Model
 
     public function getLogoUrlAttribute(): ?string
     {
-        if (empty($this->logo_path)) {
+        if (empty($this->logo_path) || empty($this->uuid)) {
             return null;
         }
 

@@ -42,6 +42,9 @@ class AcceptInvitationAction
         $email = strtolower($invitation->email);
 
         if ($authUser) {
+            if ($authUser->is_suspended) {
+                abort(403, 'This account is suspended.');
+            }
             if (strtolower($authUser->email) !== $email) {
                 abort(403, 'Signed-in account email does not match the invitation email.');
             }
@@ -49,6 +52,9 @@ class AcceptInvitationAction
         } else {
             $existing = User::whereRaw('LOWER(email) = ?', [$email])->first();
             if ($existing) {
+                if ($existing->is_suspended) {
+                    abort(403, 'This account is suspended.');
+                }
                 if (empty($validated['password']) || ! Hash::check($validated['password'], $existing->password)) {
                     abort(422, 'Please provide your existing account password to accept this invitation.');
                 }
@@ -57,8 +63,8 @@ class AcceptInvitationAction
                 if (empty($validated['password'])) {
                     abort(422, 'Please set a password (min 8 characters) to activate your account.');
                 }
-                $firstName = trim((string) ($validated['first_name'] ?? ''));
-                $lastName = trim((string) ($validated['last_name'] ?? ''));
+                $firstName = trim((string) ($validated['first_name'] ?? '')) ?: trim((string) ($invitation->first_name ?? ''));
+                $lastName = trim((string) ($validated['last_name'] ?? '')) ?: trim((string) ($invitation->last_name ?? ''));
                 $resolvedName = trim("{$firstName} {$lastName}");
                 if ($resolvedName === '') {
                     $resolvedName = trim((string) ($validated['name'] ?? '')) ?: $invitation->name;
@@ -76,7 +82,12 @@ class AcceptInvitationAction
         }
 
         DB::transaction(function () use ($business, $user, $invitation): void {
-            $roleModel = $this->roleService->resolveRole($business, $invitation->role);
+            $lockedInvitation = TeamInvitation::whereKey($invitation->id)->lockForUpdate()->firstOrFail();
+            if ($lockedInvitation->status !== TeamInvitation::STATUS_PENDING) {
+                abort(422, "This invitation is {$lockedInvitation->status}.");
+            }
+
+            $roleModel = $this->roleService->resolveRole($business, $lockedInvitation->role);
             $existingMember = $business->users()->where('users.id', $user->id)->first();
 
             if ($existingMember && ($existingMember->pivot->status ?? 'active') === 'suspended') {
@@ -90,7 +101,7 @@ class AcceptInvitationAction
                 }
 
                 $business->users()->attach($user->id, [
-                    'role' => $invitation->role,
+                    'role' => $lockedInvitation->role,
                     'role_id' => $roleModel?->id,
                     'status' => 'active',
                 ]);
@@ -98,7 +109,7 @@ class AcceptInvitationAction
 
             $user->forceFill(['active_business_id' => $business->id])->save();
 
-            $invitation->update([
+            $lockedInvitation->update([
                 'status' => TeamInvitation::STATUS_ACCEPTED,
                 'accepted_at' => now(),
             ]);

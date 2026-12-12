@@ -49,6 +49,13 @@ class SendInvitationAction
             abort(422, 'This user is already a member of this organization.');
         }
 
+        // Clean up any stale expired pending invitations for this email before issuing a fresh one
+        $business->invitations()
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->where('status', TeamInvitation::STATUS_PENDING)
+            ->where('expires_at', '<=', now())
+            ->update(['status' => TeamInvitation::STATUS_EXPIRED]);
+
         $pendingExists = $business->invitations()
             ->whereRaw('LOWER(email) = ?', [$email])
             ->where('status', TeamInvitation::STATUS_PENDING)
