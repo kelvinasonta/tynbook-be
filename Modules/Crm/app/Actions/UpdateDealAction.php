@@ -45,6 +45,7 @@ class UpdateDealAction
                 $validated['probability'] = $validated['probability'] ?? 100;
             } elseif ($newStage === 'closed_lost') {
                 $validated['closed_at'] = $deal->closed_at ?? now();
+                $validated['probability'] = $validated['probability'] ?? 0;
             } else {
                 $validated['closed_at'] = null;
             }

@@ -23,6 +23,7 @@ use Modules\Customers\Models\Customer;
 use Modules\Crm\Services\CrmService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 
 class CrmController extends Controller
 {
@@ -90,7 +91,11 @@ class CrmController extends Controller
         $this->authorizeModule($business, 'crm');
         $this->authorizePermission($request, $business, 'crm.delete');
 
-        $action->execute($leadId);
+        try {
+            $action->execute($leadId);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         return response()->json(['message' => 'Lead deleted.']);
     }
