@@ -10,8 +10,10 @@ use Modules\Auth\Data\LoginData;
 use Modules\Auth\Http\Requests\LoginRequest;
 use Modules\Auth\Http\Resources\UserResource;
 use Modules\Shared\Data\RequestContextData;
+use Modules\Shared\Exceptions\FeatureDisabledException;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\FeatureFlagService;
 use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Services\RoleService;
 
@@ -25,8 +27,16 @@ class LoginController extends Controller
     ) {}
 
 
-    public function __invoke(LoginRequest $request, RoleService $roleService, AuditLogger $audit): JsonResponse
-    {
+    public function __invoke(
+        LoginRequest $request,
+        RoleService $roleService,
+        FeatureFlagService $featureFlags,
+    ): JsonResponse {
+        // Feature Flag
+        // if (! $featureFlags->isEnabled('auth_login')) {
+        //     throw new FeatureDisabledException('Login is temporarily disabled.');
+        // }
+
         $data = LoginData::fromRequest($request->validated());
 
         $context = RequestContextData::fromRequest($request);

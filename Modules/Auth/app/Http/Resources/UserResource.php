@@ -25,9 +25,8 @@ class UserResource extends JsonResource
             'avatar_url' => $this->avatar_url,
             'timezone' => $this->timezone,
             'oauth_provider' => $this->oauth_provider,
-            'is_super_admin' => (bool) $this->is_super_admin,
-            'is_suspended' => (bool) $this->is_suspended,
-            'active_business_id' => $this->activeBusiness()?->uuid,
+            'is_super_admin' => $this->when((bool) $this->is_super_admin, true),
+            //'active_business_id' => $this->activeBusiness()?->uuid,
             'last_login_at' => $this->last_login_at,
             'created_at' => $this->created_at,
         ];

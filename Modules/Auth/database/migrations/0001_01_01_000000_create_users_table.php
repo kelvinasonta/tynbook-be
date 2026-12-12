@@ -24,6 +24,7 @@ return new class extends Migration
             $table->unsignedBigInteger('active_business_id')->nullable()->index();
             $table->boolean('is_super_admin')->default(false);
             $table->boolean('is_suspended')->default(false);
+            $table->string('last_login_ip', 45)->nullable();
             $table->timestamp('last_login_at')->nullable();
             $table->rememberToken();
             $table->timestamps();

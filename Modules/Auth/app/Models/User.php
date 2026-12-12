@@ -19,34 +19,41 @@ use Laravel\Sanctum\HasApiTokens;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
-#[Fillable([
-    'uuid',
-    'name',
-    'first_name',
-    'last_name',
-    'email',
-    'password',
-    'email_verified_at',
-    'oauth_provider',
-    'oauth_provider_id',
-    'avatar_url',
-    'timezone',
-    'active_business_id',
-    'plan',
-    'subscription_status',
-    'plan_renews_at',
-    'pending_downgrade_plan',
-    'cancelled_at',
-    'grace_ends_at',
-    'paystack_customer_code',
-    'paystack_subscription_code',
-    'paystack_email_token',
-])]
-#[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
+
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasPublicUuid, Notifiable, SoftDeletes;
+
+    protected $fillable = [
+        'uuid',
+        'name',
+        'first_name',
+        'last_name',
+        'email',
+        'password',
+        'email_verified_at',
+        'oauth_provider',
+        'oauth_provider_id',
+        'avatar_url',
+        'timezone',
+        'active_business_id',
+        'plan',
+        'subscription_status',
+        'plan_renews_at',
+        'pending_downgrade_plan',
+        'cancelled_at',
+        'grace_ends_at',
+        'paystack_customer_code',
+        'paystack_subscription_code',
+        'paystack_email_token',
+        'last_login_ip',
+    ];
+
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
 
     protected static function newFactory(): UserFactory
     {
