@@ -8,6 +8,7 @@ use Modules\Invoicing\Models\Invoice;
 use Modules\Shared\Models\Tenant\InventoryItem;
 use Modules\Shared\Models\Tenant\SalesOrder;
 use Modules\Shared\Models\Tenant\SalesOrderItem;
+use Modules\Shared\Support\SecurityHelpers;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class SalesOrderService
@@ -21,12 +22,13 @@ class SalesOrderService
         $customerId = $filters['customer_id'] ?? null;
         $search = trim((string) ($filters['search'] ?? ''));
 
+        $pattern = $search !== '' ? '%'.mb_strtolower(SecurityHelpers::escapeLike($search, '!')).'%' : null;
         $matchingCustomerIds = null;
-        if ($search !== '') {
+        if ($pattern !== null) {
             $matchingCustomerIds = Customer::where('business_id', $business->id)
-                ->where(function ($q) use ($search): void {
-                    $q->where('name', 'like', "%{$search}%")
-                        ->orWhere('company_name', 'like', "%{$search}%");
+                ->where(function ($q) use ($pattern): void {
+                    $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(company_name, '')) LIKE ? ESCAPE '!'", [$pattern]);
                 })
                 ->pluck('id')
                 ->all();
@@ -36,10 +38,10 @@ class SalesOrderService
             ->with('items')
             ->when($status && $status !== 'all', fn ($q) => $q->where('status', $status))
             ->when($customerId !== null && $customerId !== '', fn ($q) => $q->where('customer_id', (int) $customerId))
-            ->when($search !== '', function ($q) use ($search, $matchingCustomerIds): void {
-                $q->where(function ($sub) use ($search, $matchingCustomerIds): void {
-                    $sub->where('order_number', 'like', "%{$search}%")
-                        ->orWhere('notes', 'like', "%{$search}%");
+            ->when($pattern !== null, function ($q) use ($pattern, $matchingCustomerIds): void {
+                $q->where(function ($sub) use ($pattern, $matchingCustomerIds): void {
+                    $sub->whereRaw("LOWER(order_number) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'", [$pattern]);
                     if (! empty($matchingCustomerIds)) {
                         $sub->orWhereIn('customer_id', $matchingCustomerIds);
                     }

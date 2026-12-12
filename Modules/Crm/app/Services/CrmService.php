@@ -114,12 +114,12 @@ class CrmService
                 }
             })
             ->when($search !== '', function ($q) use ($search): void {
-                $escaped = SecurityHelpers::escapeLike($search);
-                $q->where(function ($sub) use ($escaped): void {
-                    $sub->where('name', 'like', "%{$escaped}%")
-                        ->orWhere('company_name', 'like', "%{$escaped}%")
-                        ->orWhere('email', 'like', "%{$escaped}%")
-                        ->orWhere('phone', 'like', "%{$escaped}%");
+                $pattern = '%'.mb_strtolower(SecurityHelpers::escapeLike($search, '!')).'%';
+                $q->where(function ($sub) use ($pattern): void {
+                    $sub->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(company_name, '')) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(email, '')) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(phone, '')) LIKE ? ESCAPE '!'", [$pattern]);
                 });
             })
             ->latest('id')
@@ -143,10 +143,10 @@ class CrmService
             ->when($leadId !== null && $leadId !== '', fn ($q) => $q->where('lead_id', (int) $leadId))
             ->when($ownerId !== null && $ownerId !== '', fn ($q) => $q->where('owner_id', (int) $ownerId))
             ->when($search !== '', function ($q) use ($search): void {
-                $escaped = SecurityHelpers::escapeLike($search);
-                $q->where(function ($sub) use ($escaped): void {
-                    $sub->where('title', 'like', "%{$escaped}%")
-                        ->orWhere('notes', 'like', "%{$escaped}%");
+                $pattern = '%'.mb_strtolower(SecurityHelpers::escapeLike($search, '!')).'%';
+                $q->where(function ($sub) use ($pattern): void {
+                    $sub->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'", [$pattern]);
                 });
             })
             ->latest('id')

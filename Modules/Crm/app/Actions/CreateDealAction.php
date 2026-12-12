@@ -42,7 +42,7 @@ class CreateDealAction
             'lead_id' => $validated['lead_id'] ?? null,
             'stage' => $stage,
             'value_kobo' => (int) ($validated['value_kobo'] ?? 0),
-            'probability' => (int) ($validated['probability'] ?? ($stage === 'closed_won' ? 100 : 50)),
+            'probability' => (int) ($validated['probability'] ?? ($stage === 'closed_won' ? 100 : ($stage === 'closed_lost' ? 0 : 50))),
             'expected_close_date' => $validated['expected_close_date'] ?? null,
             'owner_id' => $validated['owner_id'] ?? $actor->id,
             'closed_at' => $isClosed ? now() : null,
