@@ -62,6 +62,10 @@ class M1DomainFlowsTest extends TestCase
 
     public function test_sales_orders_hydrate_invoice_and_customer_uuids_and_enforce_credit_limit(): void
     {
+        if (! \Nwidart\Modules\Facades\Module::isEnabled('Crm')) {
+            $this->markTestSkipped('Crm module is disabled for MVP.');
+        }
+
         [$owner, $business] = $this->registerWorkspace('sales-m1@tynbook.ng', 'Sales Order Co', 'growth');
         Sanctum::actingAs($owner);
 

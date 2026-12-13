@@ -17,6 +17,10 @@ class ProjectsAndPayrollTest extends TestCase
      */
     private function bootTenant(string $suffix): array
     {
+        if (! \Nwidart\Modules\Facades\Module::isEnabled('Operations')) {
+            $this->markTestSkipped('Operations module is disabled for MVP.');
+        }
+
         $res = $this->postJson('/api/auth/register', [
             'name' => "Owner {$suffix}",
             'email' => "pp-{$suffix}@example.com",

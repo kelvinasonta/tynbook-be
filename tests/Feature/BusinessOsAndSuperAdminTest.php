@@ -187,6 +187,10 @@ class BusinessOsAndSuperAdminTest extends TestCase
 
     public function test_crm_sales_orders_and_optional_inventory_workflow_integration(): void
     {
+        if (! \Nwidart\Modules\Facades\Module::isEnabled('Inventory') || ! \Nwidart\Modules\Facades\Module::isEnabled('Crm')) {
+            $this->markTestSkipped('Inventory/Crm modules are disabled for MVP.');
+        }
+
         [$owner, $biz] = $this->registerCompany('ops@tynbook.ng', 'Nexus Supply Co');
         Sanctum::actingAs($owner);
 
@@ -298,6 +302,10 @@ class BusinessOsAndSuperAdminTest extends TestCase
 
     public function test_workforce_operations_document_vault_and_support_tickets(): void
     {
+        if (! \Nwidart\Modules\Facades\Module::isEnabled('Operations')) {
+            $this->markTestSkipped('Operations module is disabled for MVP.');
+        }
+
         Storage::fake('local');
         [$owner, $biz] = $this->registerCompany('work@tynbook.ng', 'Apex Studios Ltd');
         [$otherOwner] = $this->registerCompany('other@tynbook.ng', 'Other Corp');

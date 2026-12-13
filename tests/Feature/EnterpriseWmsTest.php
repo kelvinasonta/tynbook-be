@@ -18,6 +18,10 @@ class EnterpriseWmsTest extends TestCase
      */
     private function bootEnterpriseTenant(string $suffix): array
     {
+        if (! \Nwidart\Modules\Facades\Module::isEnabled('Inventory')) {
+            $this->markTestSkipped('Inventory module is disabled for MVP.');
+        }
+
         $res = $this->postJson('/api/auth/register', [
             'name' => "Owner {$suffix}",
             'email' => "wms-{$suffix}@example.com",
