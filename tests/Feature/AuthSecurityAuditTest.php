@@ -35,7 +35,7 @@ class AuthSecurityAuditTest extends TestCase
         $unverifiedGoogle = (new SocialiteUser())->map([
             'id' => 'g-1',
             'name' => 'Attacker',
-            'email' => 'victim@collectng.ng',
+            'email' => 'victim@tynbook.ng',
         ])->setRaw(['sub' => 'g-1', 'email_verified' => false]);
 
         $mock1 = Mockery::mock();
@@ -49,7 +49,7 @@ class AuthSecurityAuditTest extends TestCase
 
         // 2. Verified Google payload cannot auto-link to an existing UNVERIFIED password account
         $unverifiedLocal = User::factory()->unverified()->create([
-            'email' => 'victim@collectng.ng',
+            'email' => 'victim@tynbook.ng',
             'oauth_provider' => null,
             'oauth_provider_id' => null,
         ]);
@@ -60,7 +60,7 @@ class AuthSecurityAuditTest extends TestCase
         $verifiedGoogle = (new SocialiteUser())->map([
             'id' => 'g-2',
             'name' => 'Victim',
-            'email' => 'victim@collectng.ng',
+            'email' => 'victim@tynbook.ng',
         ])->setRaw(['sub' => 'g-2', 'email_verified' => true]);
 
         $mock2 = Mockery::mock();
@@ -87,7 +87,7 @@ class AuthSecurityAuditTest extends TestCase
         ]);
 
         $suspended = User::factory()->create([
-            'email' => 'suspended@collectng.ng',
+            'email' => 'suspended@tynbook.ng',
             'is_suspended' => true,
             'oauth_provider' => null,
             'last_login_at' => null,
@@ -99,7 +99,7 @@ class AuthSecurityAuditTest extends TestCase
         $socialUser = (new SocialiteUser())->map([
             'id' => 'g-susp',
             'name' => 'Suspended',
-            'email' => 'suspended@collectng.ng',
+            'email' => 'suspended@tynbook.ng',
         ])->setRaw(['sub' => 'g-susp', 'email_verified' => true]);
 
         $mock = Mockery::mock();
@@ -135,18 +135,18 @@ class AuthSecurityAuditTest extends TestCase
 
     public function test_password_reset_burns_token_after_max_invalid_attempts(): void
     {
-        $user = User::factory()->create(['email' => 'lockout@collectng.ng']);
+        $user = User::factory()->create(['email' => 'lockout@tynbook.ng']);
         $plain = Str::random(64);
 
         DB::table('password_reset_tokens')->insert([
-            'email' => 'lockout@collectng.ng',
+            'email' => 'lockout@tynbook.ng',
             'token' => Hash::make($plain),
             'created_at' => now(),
         ]);
 
         for ($i = 0; $i < 5; $i++) {
             $this->postJson('/api/auth/reset-password', [
-                'email' => 'lockout@collectng.ng',
+                'email' => 'lockout@tynbook.ng',
                 'token' => str_repeat('a', 64),
                 'password' => 'newsecret123',
                 'password_confirmation' => 'newsecret123',
@@ -154,7 +154,7 @@ class AuthSecurityAuditTest extends TestCase
         }
 
         // Token record must now be deleted (burned)
-        $this->assertDatabaseMissing('password_reset_tokens', ['email' => 'lockout@collectng.ng']);
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => 'lockout@tynbook.ng']);
     }
 
     public function test_update_password_revokes_other_sessions_by_default(): void
@@ -183,7 +183,7 @@ class AuthSecurityAuditTest extends TestCase
     public function test_auth_responses_use_strict_resources_and_prevent_email_enumeration(): void
     {
         $user = User::factory()->create([
-            'email' => 'verified@collectng.ng',
+            'email' => 'verified@tynbook.ng',
             'email_verified_at' => now(),
             'is_super_admin' => false,
             'is_suspended' => false,
@@ -192,7 +192,7 @@ class AuthSecurityAuditTest extends TestCase
         $business = \Modules\Workspace\Models\Business::create([
             'owner_id' => $user->id,
             'name' => 'Verified Biz',
-            'email' => 'verified@collectng.ng',
+            'email' => 'verified@tynbook.ng',
             'currency' => 'NGN',
         ]);
         $business->users()->attach($user->id, [
@@ -212,12 +212,12 @@ class AuthSecurityAuditTest extends TestCase
         $this->assertArrayNotHasKey('pivot', $me->json('organizations.0'));
 
         $r1 = $this->postJson('/api/auth/email/verify', [
-            'email' => 'nonexistent@collectng.ng',
+            'email' => 'nonexistent@tynbook.ng',
             'code' => '123456',
         ])->assertStatus(422);
 
         $r2 = $this->postJson('/api/auth/email/verify', [
-            'email' => 'verified@collectng.ng',
+            'email' => 'verified@tynbook.ng',
             'code' => '123456',
         ])->assertStatus(422);
 

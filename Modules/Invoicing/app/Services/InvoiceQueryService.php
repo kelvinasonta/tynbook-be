@@ -109,7 +109,7 @@ class InvoiceQueryService
 
     public function streamCsvExport(Business $business): StreamedResponse
     {
-        $filename = 'collectng-invoices-'.now()->format('Y-m-d').'.csv';
+        $filename = 'tynbook-invoices-'.now()->format('Y-m-d').'.csv';
 
         return response()->streamDownload(function () use ($business): void {
             $out = fopen('php://output', 'w');

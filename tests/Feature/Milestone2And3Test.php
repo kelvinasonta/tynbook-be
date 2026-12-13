@@ -95,7 +95,7 @@ class Milestone2And3Test extends TestCase
             'services.whatsapp.token' => 'wa_test_token',
             'services.whatsapp.phone_number_id' => '99887766',
             'services.termii.api_key' => 'termii_test_key',
-            'services.termii.sender_id' => 'CollectNG',
+            'services.termii.sender_id' => 'TynBook',
             'mail.default' => 'smtp',
         ]);
 
@@ -226,7 +226,7 @@ class Milestone2And3Test extends TestCase
     public function test_paystack_saas_checkout_verify_and_webhook_upgrade_plan_idempotently(): void
     {
         config([
-            'services.paystack.secret_key' => 'sk_test_platform_collectng',
+            'services.paystack.secret_key' => 'sk_test_platform_tynbook',
             'services.paystack.base_url' => 'https://api.paystack.co',
             'services.paystack.growth_plan_code' => 'PLN_growth_123',
         ]);
@@ -247,8 +247,8 @@ class Milestone2And3Test extends TestCase
                 'data' => [
                     'status' => 'success',
                     'amount' => 1_500_000,
-                    'customer' => ['customer_code' => 'CUS_collectng_01'],
-                    'subscription_code' => 'SUB_collectng_01',
+                    'customer' => ['customer_code' => 'CUS_tynbook_01'],
+                    'subscription_code' => 'SUB_tynbook_01',
                 ],
             ], 200),
         ]);
@@ -271,7 +271,7 @@ class Milestone2And3Test extends TestCase
             ->assertJsonPath('status', 'confirmed')
             ->assertJsonPath('business.plan', 'business');
 
-        $this->assertSame('CUS_collectng_01', $business->fresh()->paystack_customer_code);
+        $this->assertSame('CUS_tynbook_01', $business->fresh()->paystack_customer_code);
 
         // 3. Repeat verify is idempotent
         $this->postJson('/api/billing/verify', ['reference' => $reference])
@@ -289,7 +289,7 @@ class Milestone2And3Test extends TestCase
             'data' => [
                 'reference' => 'PSK_SUB_WEBHOOK_999',
                 'amount' => 4_500_000,
-                'customer' => ['customer_code' => 'CUS_collectng_01'],
+                'customer' => ['customer_code' => 'CUS_tynbook_01'],
                 'metadata' => [
                     'purpose' => 'saas_subscription',
                     'business_id' => $business->id,
@@ -297,7 +297,7 @@ class Milestone2And3Test extends TestCase
                 ],
             ],
         ]);
-        $sig = hash_hmac('sha512', $webhookPayload, 'sk_test_platform_collectng');
+        $sig = hash_hmac('sha512', $webhookPayload, 'sk_test_platform_tynbook');
 
         $this->call('POST', '/api/webhooks/paystack', [], [], [], [
             'CONTENT_TYPE' => 'application/json',

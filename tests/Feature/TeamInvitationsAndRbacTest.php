@@ -20,7 +20,7 @@ class TeamInvitationsAndRbacTest extends TestCase
 
     private function createBusinessOwner(): array
     {
-        $owner = User::factory()->create(['email' => 'owner@collectng.ng', 'plan' => 'business']);
+        $owner = User::factory()->create(['email' => 'owner@tynbook.ng', 'plan' => 'business']);
         $business = Business::create([
             'owner_id' => $owner->id,
             'name' => 'Lagos Meridian Ltd',

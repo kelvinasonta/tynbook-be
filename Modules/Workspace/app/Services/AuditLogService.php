@@ -65,7 +65,7 @@ class AuditLogService
 
     public function streamCsv(Business $business, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
-        $baseFilename = "collectng-audit-logs-{$business->id}-".now()->format('Y-m-d');
+        $baseFilename = "tynbook-audit-logs-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Audit Logs', $format, function ($out) use ($business): void {
             fputcsv($out, [

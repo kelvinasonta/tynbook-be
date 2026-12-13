@@ -84,7 +84,7 @@ class MessagingAutomationTest extends TestCase
             'whatsapp_token' => $waSecret,
             'whatsapp_phone_number_id' => '987654321012345',
             'whatsapp_api_version' => 'v21.0',
-            'whatsapp_template_namespace' => 'collectng_ns',
+            'whatsapp_template_namespace' => 'tynbook_ns',
             'termii_api_key' => $termiiSecret,
             'termii_sender_id' => 'LagosPay',
             'termii_channel' => 'dnd',

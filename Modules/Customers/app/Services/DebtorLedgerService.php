@@ -325,7 +325,7 @@ class DebtorLedgerService
             })
             ->values();
 
-        $baseFilename = "collectng-debtor-ledger-{$business->id}-".now()->format('Y-m-d');
+        $baseFilename = "tynbook-debtor-ledger-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Debtor Aging', $format, function ($out) use ($rows): void {
 

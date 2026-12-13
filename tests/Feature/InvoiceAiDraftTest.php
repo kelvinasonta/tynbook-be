@@ -31,7 +31,7 @@ class InvoiceAiDraftTest extends TestCase
     {
         config(['services.ai.enabled' => false]);
 
-        [$user] = $this->registerBusiness('ai-locked@collect.ng', 'Locked Studio');
+        [$user] = $this->registerBusiness('ai-locked@tynbook.ng', 'Locked Studio');
         Sanctum::actingAs($user);
 
         $this->postJson('/api/invoices/ai/draft', [
@@ -49,7 +49,7 @@ class InvoiceAiDraftTest extends TestCase
             'services.ai.openai.api_key' => null,
         ]);
 
-        [$user] = $this->registerBusiness('ai-local@collect.ng', 'Bakare Logistics Ltd');
+        [$user] = $this->registerBusiness('ai-local@tynbook.ng', 'Bakare Logistics Ltd');
         Sanctum::actingAs($user);
 
         $cust = $this->postJson('/api/customers', [
@@ -86,7 +86,7 @@ class InvoiceAiDraftTest extends TestCase
         ]);
 
         // Tenant B customer that must NEVER be accepted for Tenant A
-        [$otherUser] = $this->registerBusiness('ai-other@collect.ng', 'Other Corp');
+        [$otherUser] = $this->registerBusiness('ai-other@tynbook.ng', 'Other Corp');
         Sanctum::actingAs($otherUser);
         $otherCust = $this->postJson('/api/customers', [
             'name' => 'Secret Client',
@@ -97,7 +97,7 @@ class InvoiceAiDraftTest extends TestCase
         $otherCustomerId = $otherCust->json('customer.id');
 
         // Tenant A
-        [$user] = $this->registerBusiness('ai-gemini@collect.ng', 'Apex Advisory');
+        [$user] = $this->registerBusiness('ai-gemini@tynbook.ng', 'Apex Advisory');
         Sanctum::actingAs($user);
 
         Http::fake([
@@ -159,7 +159,7 @@ class InvoiceAiDraftTest extends TestCase
     {
         config(['services.ai.enabled' => true]);
 
-        [$user] = $this->registerBusiness('ai-val@collect.ng', 'Val Studio');
+        [$user] = $this->registerBusiness('ai-val@tynbook.ng', 'Val Studio');
         Sanctum::actingAs($user);
 
         $this->postJson('/api/invoices/ai/draft', ['prompt' => 'hi'])

@@ -41,7 +41,7 @@ class MultiPaymentProviderTest extends TestCase
             'services.flutterwave.secret_key' => 'FLWSECK_TEST-flw',
         ]);
 
-        [$admin] = $this->registerUser('admin-gw@collect.ng', 'Admin HQ', true);
+        [$admin] = $this->registerUser('admin-gw@tynbook.ng', 'Admin HQ', true);
         Sanctum::actingAs($admin);
 
         // Default is paystack
@@ -96,7 +96,7 @@ class MultiPaymentProviderTest extends TestCase
             ], 200),
         ]);
 
-        [$user, $business] = $this->registerUser('bachs-user@collect.ng', 'Bachs Client Ltd');
+        [$user, $business] = $this->registerUser('bachs-user@tynbook.ng', 'Bachs Client Ltd');
         Sanctum::actingAs($user);
 
         $checkout = $this->postJson('/api/billing/checkout', ['plan' => 'business'])
@@ -165,7 +165,7 @@ class MultiPaymentProviderTest extends TestCase
             ], 200),
         ]);
 
-        [$user, $business] = $this->registerUser('flw-user@collect.ng', 'Flutterwave Client Ltd');
+        [$user, $business] = $this->registerUser('flw-user@tynbook.ng', 'Flutterwave Client Ltd');
         Sanctum::actingAs($user);
 
         $checkout = $this->postJson('/api/billing/checkout', ['plan' => 'business'])

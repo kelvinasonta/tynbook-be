@@ -239,7 +239,7 @@ class M4PerformanceAndMigrationsTest extends TestCase
 
         $admin = User::factory()->create([
             'name' => 'Platform Admin',
-            'email' => 'admin@collectng.ng',
+            'email' => 'admin@tynbook.ng',
             'is_super_admin' => true,
         ]);
         $owner = User::factory()->create([

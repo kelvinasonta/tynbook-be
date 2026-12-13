@@ -272,7 +272,7 @@ class SocialAuthService
         }
 
         $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-        if ($scheme === 'collectng') {
+        if ($scheme === 'tynbook') {
             return $trimmed;
         }
 

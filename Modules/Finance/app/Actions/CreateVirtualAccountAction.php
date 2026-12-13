@@ -41,7 +41,7 @@ class CreateVirtualAccountAction
             $provider = $validated['provider'] ?? 'paystack_titan';
         } else {
             $accountNumber = $this->financeOs->generateUniqueNuban();
-            $provider = $validated['provider'] ?? 'collectng_sandbox_va';
+            $provider = $validated['provider'] ?? 'tynbook_sandbox_va';
         }
 
         $accountName = trim((string) ($validated['account_name'] ?? ''));

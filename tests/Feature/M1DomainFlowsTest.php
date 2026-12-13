@@ -62,7 +62,7 @@ class M1DomainFlowsTest extends TestCase
 
     public function test_sales_orders_hydrate_invoice_and_customer_uuids_and_enforce_credit_limit(): void
     {
-        [$owner, $business] = $this->registerWorkspace('sales-m1@collect.ng', 'Sales Order Co', 'growth');
+        [$owner, $business] = $this->registerWorkspace('sales-m1@tynbook.ng', 'Sales Order Co', 'growth');
         Sanctum::actingAs($owner);
 
         // Tight credit limit customer (block mode)
@@ -136,13 +136,13 @@ class M1DomainFlowsTest extends TestCase
         Storage::fake('local');
         Storage::fake('public');
 
-        [$owner, $business] = $this->registerWorkspace('archive-m1@collect.ng', 'Archive Org Ltd', 'growth');
+        [$owner, $business] = $this->registerWorkspace('archive-m1@tynbook.ng', 'Archive Org Ltd', 'growth');
 
         $roles = app(RoleService::class);
         $roles->ensureDefaultRoles($business);
 
         $adminRole = $roles->resolveRole($business, 'administrator');
-        $adminUser = User::factory()->create(['email' => 'admin-m1@collect.ng']);
+        $adminUser = User::factory()->create(['email' => 'admin-m1@tynbook.ng']);
         $business->users()->attach($adminUser->id, [
             'role' => 'administrator',
             'role_id' => $adminRole?->id,
@@ -151,7 +151,7 @@ class M1DomainFlowsTest extends TestCase
         $adminUser->forceFill(['active_business_id' => $business->id])->save();
 
         $staffRole = $roles->resolveRole($business, 'staff');
-        $staffUser = User::factory()->create(['email' => 'staff-m1@collect.ng']);
+        $staffUser = User::factory()->create(['email' => 'staff-m1@tynbook.ng']);
         $business->users()->attach($staffUser->id, [
             'role' => 'staff',
             'role_id' => $staffRole?->id,
@@ -175,7 +175,7 @@ class M1DomainFlowsTest extends TestCase
 
     public function test_recurring_bills_pause_guard_mark_paid_decision_and_artisan_schedule(): void
     {
-        [$owner, $business] = $this->registerWorkspace('bills-m1@collect.ng', 'Payables Co', 'growth');
+        [$owner, $business] = $this->registerWorkspace('bills-m1@tynbook.ng', 'Payables Co', 'growth');
         Sanctum::actingAs($owner);
 
         $today = now()->toDateString();
@@ -247,7 +247,7 @@ class M1DomainFlowsTest extends TestCase
         Mail::fake();
         config(['mail.default' => 'smtp']);
 
-        [$owner, $starterBiz] = $this->registerWorkspace('chaser-m1@collect.ng', 'Starter Chasers Ltd', 'starter');
+        [$owner, $starterBiz] = $this->registerWorkspace('chaser-m1@tynbook.ng', 'Starter Chasers Ltd', 'starter');
         Sanctum::actingAs($owner);
 
         // Starter default rules must all be 'email'
@@ -393,7 +393,7 @@ class M1DomainFlowsTest extends TestCase
 
     public function test_public_transfer_proof_rejects_non_invoice_credit_pending_and_settled_documents_with_422(): void
     {
-        [$owner, $business] = $this->registerWorkspace('proof-m1@collect.ng', 'Proof Guards Ltd');
+        [$owner, $business] = $this->registerWorkspace('proof-m1@tynbook.ng', 'Proof Guards Ltd');
 
         $customer = Customer::create([
             'business_id' => $business->id,
@@ -477,7 +477,7 @@ class M1DomainFlowsTest extends TestCase
 
         $this->postJson('/api/auth/register', [
             'name' => 'Ngozi Founder',
-            'email' => 'ngozi-verify@collect.ng',
+            'email' => 'ngozi-verify@tynbook.ng',
             'password' => 'password123',
             'business_name' => 'Ngozi Textiles Ltd',
             'frontend_url' => 'https://evil-redirect.example',
@@ -486,7 +486,7 @@ class M1DomainFlowsTest extends TestCase
         $expectedBase = rtrim((string) config('app.frontend_url', 'http://localhost:5173'), '/');
 
         Mail::assertQueued(EmailVerificationMail::class, function (EmailVerificationMail $mail) use ($expectedBase): bool {
-            return $mail->hasTo('ngozi-verify@collect.ng')
+            return $mail->hasTo('ngozi-verify@tynbook.ng')
                 && str_starts_with($mail->verifyUrl, "{$expectedBase}/verify-email?")
                 && ! str_contains($mail->verifyUrl, 'evil-redirect.example');
         });

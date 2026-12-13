@@ -53,8 +53,8 @@ class BusinessOsAndSuperAdminTest extends TestCase
         Broadcast::purge('reverb');
         require base_path('routes/channels.php');
 
-        [$ownerA, $bizA] = $this->registerCompany('reverb-a@collect.ng', 'Reverb Alpha Ltd');
-        [$ownerB, $bizB] = $this->registerCompany('reverb-b@collect.ng', 'Reverb Beta Ltd');
+        [$ownerA, $bizA] = $this->registerCompany('reverb-a@tynbook.ng', 'Reverb Alpha Ltd');
+        [$ownerB, $bizB] = $this->registerCompany('reverb-b@tynbook.ng', 'Reverb Beta Ltd');
 
         // Channel authorization callbacks prevent cross-tenant socket subscription
         Sanctum::actingAs($ownerA);
@@ -97,7 +97,7 @@ class BusinessOsAndSuperAdminTest extends TestCase
 
     public function test_finance_os_expenses_virtual_accounts_reconciliation_and_bi(): void
     {
-        [$owner, $biz] = $this->registerCompany('fin@collect.ng', 'Zest Finance OS');
+        [$owner, $biz] = $this->registerCompany('fin@tynbook.ng', 'Zest Finance OS');
         Sanctum::actingAs($owner);
 
         // Create customer & paid invoice to verify BI revenue calculation
@@ -187,7 +187,7 @@ class BusinessOsAndSuperAdminTest extends TestCase
 
     public function test_crm_sales_orders_and_optional_inventory_workflow_integration(): void
     {
-        [$owner, $biz] = $this->registerCompany('ops@collect.ng', 'Nexus Supply Co');
+        [$owner, $biz] = $this->registerCompany('ops@tynbook.ng', 'Nexus Supply Co');
         Sanctum::actingAs($owner);
 
         // Inventory is disabled by default -> 403
@@ -299,8 +299,8 @@ class BusinessOsAndSuperAdminTest extends TestCase
     public function test_workforce_operations_document_vault_and_support_tickets(): void
     {
         Storage::fake('local');
-        [$owner, $biz] = $this->registerCompany('work@collect.ng', 'Apex Studios Ltd');
-        [$otherOwner] = $this->registerCompany('other@collect.ng', 'Other Corp');
+        [$owner, $biz] = $this->registerCompany('work@tynbook.ng', 'Apex Studios Ltd');
+        [$otherOwner] = $this->registerCompany('other@tynbook.ng', 'Other Corp');
 
         Sanctum::actingAs($owner);
 
@@ -352,8 +352,8 @@ class BusinessOsAndSuperAdminTest extends TestCase
 
     public function test_separate_super_admin_panel_authorization_and_platform_controls(): void
     {
-        [$regularOwner, $company] = $this->registerCompany('bizowner@collect.ng', 'Regular SME Ltd');
-        $superAdmin = User::factory()->create(['email' => 'cto@collectng.ng']);
+        [$regularOwner, $company] = $this->registerCompany('bizowner@tynbook.ng', 'Regular SME Ltd');
+        $superAdmin = User::factory()->create(['email' => 'cto@tynbook.ng']);
         $superAdmin->forceFill(['is_super_admin' => true])->save();
 
         // 1. Company owners NEVER have access to /api/admin/*

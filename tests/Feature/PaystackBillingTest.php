@@ -138,7 +138,7 @@ class PaystackBillingTest extends TestCase
 
         $checkoutRes = $this->postJson('/api/billing/checkout', [
             'plan' => 'business',
-            'callback_url' => 'https://app.collectng.test/org/'.$business->uuid.'/billing',
+            'callback_url' => 'https://app.tynbook.test/org/'.$business->uuid.'/billing',
         ])->assertStatus(201);
 
         $reference = $checkoutRes->json('reference');

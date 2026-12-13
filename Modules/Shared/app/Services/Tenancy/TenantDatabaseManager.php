@@ -549,7 +549,7 @@ class TenantDatabaseManager
         );
 
         if ($driver === 'mysql') {
-            $centralDb = (string) config('database.connections.mysql.database', 'collectng');
+            $centralDb = (string) config('database.connections.mysql.database', 'tynbook');
             $rows = $this->db->connection('mysql')->select('SHOW DATABASES');
             foreach ($rows as $row) {
                 $dbName = (string) ($row->Database ?? array_values((array) $row)[0] ?? '');
