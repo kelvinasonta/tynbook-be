@@ -55,7 +55,7 @@ class CreateVirtualAccountAction
         if ($bankName === '') {
             $bankName = $provider === 'paystack_titan'
                 ? 'Paystack-Titan'
-                : 'CollectNG Titan Sandbox';
+                : 'TynBook Titan Sandbox';
         }
 
         $account = VirtualAccount::create([

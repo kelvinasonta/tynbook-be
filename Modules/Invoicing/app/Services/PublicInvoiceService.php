@@ -105,7 +105,7 @@ class PublicInvoiceService
                 'official_government_clearance' => $invoice->einvoice_status === Invoice::EINVOICE_CLEARED && ! empty($invoice->einvoice_irn),
                 'verification_note' => $invoice->einvoice_irn
                     ? "Issued & cleared with e-invoice reference {$invoice->einvoice_irn}."
-                    : 'Verified CollectNG ledger record. Not yet cleared by an external government MBS portal.',
+                    : 'Verified TynBook ledger record. Not yet cleared by an external government MBS portal.',
             ],
         ];
     }

@@ -98,7 +98,7 @@ class DocumentTemplateService
                 'is_default' => false,
                 'header_text' => 'INVOICE',
                 'payment_instructions' => 'Settle via bank transfer or online link prior to due date.',
-                'footer_text' => 'Generated with CollectNG.',
+                'footer_text' => 'Generated with TynBook.',
             ],
             [
                 'name' => 'Professional Official Receipt',

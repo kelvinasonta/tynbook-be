@@ -39,7 +39,7 @@ class InvoiceChaserMail extends Mailable
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => $this->invoice->business?->name ?? 'CollectNG',
+                'brandName' => $this->invoice->business?->name ?? 'TynBook',
             ],
         );
     }
@@ -55,7 +55,7 @@ class InvoiceChaserMail extends Mailable
 
         return app(EmailTemplateService::class)->render('invoice_chaser', [
             'customer_name' => $this->invoice->customer?->name ?? 'Valued Customer',
-            'business_name' => $this->invoice->business?->name ?? 'CollectNG',
+            'business_name' => $this->invoice->business?->name ?? 'TynBook',
             'invoice_number' => $this->invoice->invoice_number,
             'amount' => Money::formatNaira($this->invoice->balance_kobo),
             'due_date' => $this->invoice->due_date?->format('d M Y') ?? '—',

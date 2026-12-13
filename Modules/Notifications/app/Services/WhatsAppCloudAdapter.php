@@ -43,7 +43,7 @@ class WhatsAppCloudAdapter implements NotificationChannel
         $to = $invoice->customer?->whatsappDigits() ?: $this->normalizeDigits($recipient);
 
         if ($token === '' || $phoneNumberId === '') {
-            Log::info('CollectNG WhatsApp Cloud credentials missing; reminder logged only.', [
+            Log::info('TynBook WhatsApp Cloud credentials missing; reminder logged only.', [
                 'invoice_id' => $invoice->id,
                 'business_id' => $invoice->business_id,
                 'recipient' => $to,

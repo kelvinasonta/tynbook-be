@@ -40,7 +40,7 @@ class EmailChaserAdapter implements NotificationChannel
         if ($receipt) {
             $receipt->loadMissing(['payment', 'template']);
             $receiptUrl = (string) ($options['receipt_url'] ?? $paymentLink);
-            $subject = (string) ($options['subject'] ?? "Payment Receipt {$receipt->receipt_number} — ".($invoice->business?->name ?? 'CollectNG'));
+            $subject = (string) ($options['subject'] ?? "Payment Receipt {$receipt->receipt_number} — ".($invoice->business?->name ?? 'TynBook'));
             $safeHtml = (string) ($options['safe_html'] ?? nl2br(e($message), false));
             $pdfBytes = $options['attachment_bytes']
                 ?? ($receipt->payment ? app(PdfDocumentService::class)->generateReceiptPdf($receipt->payment, $receipt->template) : '');
@@ -55,7 +55,7 @@ class EmailChaserAdapter implements NotificationChannel
                 $attachmentName,
             ));
         } elseif ($hasCustomEmail) {
-            $subject = (string) ($options['subject'] ?? "Invoice {$invoice->invoice_number} from ".($invoice->business?->name ?? 'CollectNG'));
+            $subject = (string) ($options['subject'] ?? "Invoice {$invoice->invoice_number} from ".($invoice->business?->name ?? 'TynBook'));
             $safeHtml = (string) ($options['safe_html'] ?? nl2br(e($message), false));
             $pdfBytes = $options['attachment_bytes']
                 ?? app(PdfDocumentService::class)->generateInvoicePdf($invoice);

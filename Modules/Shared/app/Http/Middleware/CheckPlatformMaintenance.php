@@ -37,7 +37,7 @@ class CheckPlatformMaintenance
 
             if ($enabled && ! $isActiveSuperAdmin) {
                 return response()->json([
-                    'message' => (string) ($setting->value['message'] ?? 'CollectNG Business OS is undergoing scheduled maintenance. Please try again shortly.'),
+                    'message' => (string) ($setting->value['message'] ?? 'TynBook Business OS is undergoing scheduled maintenance. Please try again shortly.'),
                     'maintenance_mode' => true,
                 ], 503);
             }

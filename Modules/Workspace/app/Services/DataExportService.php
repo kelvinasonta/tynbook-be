@@ -231,7 +231,7 @@ class DataExportService
         }
 
         $readme = implode("\n", [
-            'CollectNG Business OS — Complete Organization Data Export',
+            'TynBook Business OS — Complete Organization Data Export',
             '==========================================================',
             "Organization: {$business->name} (ID: {$business->id})",
             'Currency: '.($business->currency ?: 'NGN'),
@@ -565,7 +565,7 @@ class DataExportService
         $grossCashInKobo = $collectedPaymentsKobo + $otherIncomeKobo;
         $netCashflowKobo = $grossCashInKobo - $expensesTotalKobo;
 
-        fputcsv($fp, ['CollectNG Financial Statement Summary', $business->name, now()->toDateString(), $currency]);
+        fputcsv($fp, ['TynBook Financial Statement Summary', $business->name, now()->toDateString(), $currency]);
         fputcsv($fp, ['Metric', 'Amount', 'Currency']);
         fputcsv($fp, ['Total Invoiced Revenue (Net Payable)', number_format($invoicedTotalKobo / 100, 2, '.', ''), $currency]);
         fputcsv($fp, ['Confirmed Invoice Collections', number_format($collectedPaymentsKobo / 100, 2, '.', ''), $currency]);

@@ -22,8 +22,8 @@ class TermiiSmsAdapter implements NotificationChannel
         $businessKey = trim((string) ($business?->termii_api_key ?? ''));
         $apiKey = $businessKey !== '' ? $businessKey : trim((string) config('services.termii.api_key'));
         $senderId = $businessKey !== ''
-            ? (trim((string) ($business?->termii_sender_id ?: config('services.termii.sender_id', 'CollectNG'))) ?: 'CollectNG')
-            : trim((string) config('services.termii.sender_id', 'CollectNG'));
+            ? (trim((string) ($business?->termii_sender_id ?: config('services.termii.sender_id', 'TynBook'))) ?: 'TynBook')
+            : trim((string) config('services.termii.sender_id', 'TynBook'));
         $rawChannel = trim((string) ($business?->termii_channel ?: config('services.termii.channel', 'generic')));
         $channel = in_array($rawChannel, ['generic', 'dnd', 'whatsapp'], true) ? $rawChannel : 'generic';
         $baseUrl = rtrim((string) config('services.termii.base_url', 'https://api.ng.termii.com'), '/');
@@ -31,7 +31,7 @@ class TermiiSmsAdapter implements NotificationChannel
         $to = $invoice->customer?->whatsappDigits() ?: $this->normalizeDigits($recipient);
 
         if ($apiKey === '') {
-            Log::info('CollectNG Termii API key missing; SMS reminder logged only.', [
+            Log::info('TynBook Termii API key missing; SMS reminder logged only.', [
                 'invoice_id' => $invoice->id,
                 'business_id' => $invoice->business_id,
                 'recipient' => $to,

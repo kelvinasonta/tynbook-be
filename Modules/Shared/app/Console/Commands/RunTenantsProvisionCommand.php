@@ -10,7 +10,7 @@ class RunTenantsProvisionCommand extends Command
 {
     protected $signature = 'tynbook:tenants-provision {--business= : Specific business ID to provision}';
 
-    protected $description = 'Provision isolated database schemas/tables for CollectNG companies';
+    protected $description = 'Provision isolated database schemas/tables for TynBook companies';
 
     public function handle(TenantDatabaseManager $tenancy): int
     {

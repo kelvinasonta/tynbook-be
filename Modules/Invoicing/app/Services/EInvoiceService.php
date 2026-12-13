@@ -77,7 +77,7 @@ class EInvoiceService
             'einvoice_status' => $invoice->einvoice_status ?? Invoice::EINVOICE_NOT_SUBMITTED,
             'einvoice_irn' => $invoice->einvoice_irn,
             'einvoice_csid' => $invoice->einvoice_csid,
-            'disclaimer' => 'Structured UBL/NRS-MBS readiness payload and CollectNG QR authenticity verification. Official government IRN/CSID clearance requires an authorized NRS/FIRS Access Point Provider connection.',
+            'disclaimer' => 'Structured UBL/NRS-MBS readiness payload and TynBook QR authenticity verification. Official government IRN/CSID clearance requires an authorized NRS/FIRS Access Point Provider connection.',
             'checks' => $checks,
         ];
     }

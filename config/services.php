@@ -43,7 +43,7 @@ return [
 
     'termii' => [
         'api_key' => env('TERMII_API_KEY'),
-        'sender_id' => env('TERMII_SENDER_ID', 'CollectNG'),
+        'sender_id' => env('TERMII_SENDER_ID', 'TynBook'),
         'base_url' => env('TERMII_BASE_URL', 'https://api.ng.termii.com'),
         'channel' => env('TERMII_CHANNEL', 'generic'),
     ],

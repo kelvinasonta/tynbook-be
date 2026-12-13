@@ -44,7 +44,7 @@ class PublicCmsService
             'announcements' => $announcements,
             'maintenance_mode' => [
                 'enabled' => (bool) ($maintenanceSetting?->value['enabled'] ?? false),
-                'message' => (string) ($maintenanceSetting?->value['message'] ?? 'CollectNG Business OS is undergoing scheduled maintenance. Please try again shortly.'),
+                'message' => (string) ($maintenanceSetting?->value['message'] ?? 'TynBook Business OS is undergoing scheduled maintenance. Please try again shortly.'),
             ],
         ];
     }
@@ -73,9 +73,9 @@ class PublicCmsService
         $defaults = [
             [
                 'slug' => 'welcome',
-                'title' => 'CollectNG Business OS',
+                'title' => 'TynBook Business OS',
                 'subtitle' => 'Automated invoicing, receivables, Nigerian tax readiness, and modular operations for growing teams.',
-                'content' => "CollectNG Business OS unifies invoicing, automated WhatsApp/SMS/Email payment chasers, Paystack reconciliation, VAT & WHT tax reporting, CRM, and tenant-isolated business operations in one Nigerian-first platform.\n\nCreate your workspace in seconds, customize branded PDF invoices & receipts, and keep every customer account crystal clear.",
+                'content' => "TynBook Business OS unifies invoicing, automated WhatsApp/SMS/Email payment chasers, Paystack reconciliation, VAT & WHT tax reporting, CRM, and tenant-isolated business operations in one Nigerian-first platform.\n\nCreate your workspace in seconds, customize branded PDF invoices & receipts, and keep every customer account crystal clear.",
                 'metadata' => [
                     'badge' => 'Built for Nigerian SMEs & Enterprises',
                     'primary_cta' => 'Start Free Workspace',

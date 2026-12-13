@@ -19,7 +19,7 @@ class RunRecurringInvoicesCommand extends Command
         $count = $service->runDueSchedules(null, $frontendUrl, $sync);
         $verb = $sync ? 'Processed' : 'Queued';
 
-        $this->info("CollectNG: {$verb} {$count} recurring invoice schedule(s).");
+        $this->info("TynBook: {$verb} {$count} recurring invoice schedule(s).");
 
         return self::SUCCESS;
     }
