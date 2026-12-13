@@ -26,6 +26,7 @@ class EmailSystemTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         Sanctum::actingAs($user);
 
         // 1. Default templates are seeded in DB
@@ -79,6 +80,7 @@ class EmailSystemTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         Sanctum::actingAs($user);
 
         $cust1 = $this->postJson('/api/customers', [

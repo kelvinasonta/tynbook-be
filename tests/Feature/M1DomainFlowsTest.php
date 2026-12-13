@@ -43,6 +43,7 @@ class M1DomainFlowsTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         $business = Business::where('uuid', $res->json('business.id'))->firstOrFail();
 
         if ($plan !== 'starter') {

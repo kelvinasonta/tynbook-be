@@ -27,6 +27,7 @@ class PasswordResetTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         $this->assertGreaterThan(0, $user->tokens()->count());
 
         // 1. Unknown email returns 200 (no enumeration) and queues no mail
@@ -142,6 +143,7 @@ class PasswordResetTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         Sanctum::actingAs($user);
 
         $this->putJson('/api/auth/password', [

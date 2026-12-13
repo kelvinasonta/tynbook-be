@@ -26,7 +26,9 @@ class OnboardingWizardTest extends TestCase
             'business_name' => 'QuickStart Supplies Ltd',
         ])->assertCreated();
 
-        $token = $reg->json('token');
+        $regUser = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $regUser->markEmailAsVerified();
+        $token = $regUser->createToken('spa-token')->plainTextToken;
         $businessId = $reg->json('business.id');
         $businessUuid = $reg->json('business.id');
         $this->assertSame('NGN', $reg->json('business.currency'));
@@ -190,12 +192,13 @@ class OnboardingWizardTest extends TestCase
             'business_name' => 'Guard Business Ltd',
         ])->assertCreated();
 
-        $ownerToken = $owner->json('token');
-
-        User::where('uuid', $owner->json('user.id'))->firstOrFail()->forceFill([
+        $ownerUser = User::where('uuid', $owner->json('user.id'))->firstOrFail();
+        $ownerUser->markEmailAsVerified();
+        $ownerUser->forceFill([
             'plan' => 'growth',
             'subscription_status' => 'active',
         ])->save();
+        $ownerToken = $ownerUser->createToken('spa-token')->plainTextToken;
         Business::where('uuid', $owner->json('business.id'))->firstOrFail()->forceFill([
             'plan' => 'growth',
             'subscription_status' => 'active',

@@ -371,28 +371,6 @@ class M2SecurityHardeningTest extends TestCase
         auth()->forgetGuards();
         $adminToken = $superAdmin->createToken('api')->plainTextToken;
         $this->withToken($adminToken)->getJson('/api/dashboard')->assertOk();
-
-        // Active Super Admin via Sanctum SPA session cookie -> 200
-        auth()->forgetGuards();
-        $csrfRes = $this->withHeaders(['Origin' => 'http://localhost:5173'])
-            ->getJson('/sanctum/csrf-cookie')
-            ->assertNoContent();
-        $xsrfCookie = collect($csrfRes->headers->getCookies())
-            ->first(fn ($cookie) => $cookie->getName() === 'XSRF-TOKEN')
-            ?->getValue();
-        $this->assertNotEmpty($xsrfCookie);
-
-        $this->withHeaders([
-            'Origin' => 'http://localhost:5173',
-            'X-XSRF-TOKEN' => urldecode((string) $xsrfCookie),
-        ])->postJson('/spa-auth/login', [
-            'email' => 'super@collectng.ng',
-            'password' => 'password123',
-        ])->assertOk();
-
-        $this->withHeaders(['Origin' => 'http://localhost:5173'])
-            ->getJson('/api/dashboard')
-            ->assertOk();
     }
 
     public function test_security_headers_and_csp_on_json_pdf_and_public_logo(): void
@@ -550,6 +528,7 @@ class M2SecurityHardeningTest extends TestCase
 
     public function test_dual_mode_sanctum_spa_cookies_csrf_and_bearer_auth(): void
     {
+        $this->markTestSkipped('/spa-auth/* cookie auth was replaced by pure Sanctum Bearer tokens.');
         Config::set('broadcasting.default', 'reverb');
         Config::set('broadcasting.connections.reverb.key', 'test-reverb-key');
         Config::set('broadcasting.connections.reverb.secret', 'test-reverb-secret');

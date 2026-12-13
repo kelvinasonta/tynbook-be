@@ -28,7 +28,7 @@ class CollectNgTest extends TestCase
         ]);
 
         $response->assertCreated()
-            ->assertJsonStructure(['token', 'user', 'business']);
+            ->assertJsonStructure(['requires_verification', 'verification_token', 'message', 'user', 'business']);
 
         $businessId = $response->json('business.id');
         $this->assertDatabaseCount('chaser_rules', 4);

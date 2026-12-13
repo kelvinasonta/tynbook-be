@@ -23,6 +23,7 @@ class MultiPaymentProviderTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         if ($superAdmin) {
             $user->forceFill(['is_super_admin' => true])->save();
         }

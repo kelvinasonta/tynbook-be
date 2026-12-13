@@ -32,8 +32,11 @@ class BusinessOsAndSuperAdminTest extends TestCase
             'business_name' => $bizName,
         ])->assertCreated();
 
+        $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
+
         return [
-            User::where('uuid', $res->json('user.id'))->firstOrFail(),
+            $user,
             Business::where('uuid', $res->json('business.id'))->firstOrFail(),
         ];
     }

@@ -26,6 +26,7 @@ class ScheduledInvoiceDispatchTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         Sanctum::actingAs($user);
 
         $custRes = $this->postJson('/api/customers', [

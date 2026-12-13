@@ -21,6 +21,7 @@ class LoginAttemptsTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
 
         // Two failed attempts
         $this->postJson('/api/auth/login', [

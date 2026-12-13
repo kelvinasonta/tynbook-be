@@ -22,6 +22,7 @@ class InvoiceAiDraftTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
 
         return [$user, $res->json('business.id')];
     }
