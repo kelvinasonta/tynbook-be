@@ -30,7 +30,7 @@ class UpdatePasswordController extends Controller
 
         $user->update(['password' => Hash::make($data['password'])]);
 
-        if (! empty($data['revoke_other_sessions'])) {
+        if ($request->boolean('revoke_other_sessions', true)) {
             $currentToken = $user->currentAccessToken();
             $currentTokenId = $currentToken instanceof PersonalAccessToken ? $currentToken->id : null;
             $user->tokens()

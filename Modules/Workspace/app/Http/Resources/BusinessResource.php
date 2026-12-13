@@ -18,7 +18,9 @@ class BusinessResource extends JsonResource
         return [
             'id' => $this->uuid,
             'name' => $this->name,
+            'slug' => $this->slug,
             'industry' => $this->industry,
+            'website' => $this->website,
             'email' => $this->email,
             'phone' => $this->phone,
             'address' => $this->address,
@@ -40,10 +42,16 @@ class BusinessResource extends JsonResource
             'account_name' => $this->account_name,
             'paystack_payment_link' => $this->paystack_payment_link,
             'plan' => $this->plan,
+            'subscription_status' => $this->subscription_status,
+            'pending_downgrade_plan' => $this->pending_downgrade_plan,
+            'plan_renews_at' => $this->plan_renews_at,
+            'cancelled_at' => $this->cancelled_at,
             'status' => $this->status,
             'onboarding_step' => $this->onboarding_step,
             'onboarding_completed_at' => $this->onboarding_completed_at,
             'enabled_modules' => $this->enabled_modules,
+            'has_whatsapp_credentials' => (bool) $this->has_whatsapp_credentials,
+            'has_termii_credentials' => (bool) $this->has_termii_credentials,
             'created_at' => $this->created_at,
         ];
     }

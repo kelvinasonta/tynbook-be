@@ -9,7 +9,7 @@ Route::middleware('throttle:15,1')->group(function (): void {
     Route::get('/customers/import/oauth/{provider}/callback', [CustomerImportOAuthController::class, 'callback']);
 });
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/customers/import/providers', [CustomerImportOAuthController::class, 'providers']);
     Route::post('/customers/import/oauth/{provider}/connect', [CustomerImportOAuthController::class, 'connect']);
     Route::get('/customers/export', [CustomerController::class, 'export']);

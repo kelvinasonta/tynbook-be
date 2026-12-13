@@ -5,7 +5,7 @@ use Modules\Finance\Http\Controllers\BusinessIntelligenceController;
 use Modules\Finance\Http\Controllers\FinanceOsController;
 use Modules\Finance\Http\Controllers\TaxReportController;
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/reports/tax-summary', [TaxReportController::class, 'summary']);
     Route::get('/reports/tax-summary/csv', [TaxReportController::class, 'exportCsv']);
 

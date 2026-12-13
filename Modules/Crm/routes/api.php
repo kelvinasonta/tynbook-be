@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\Crm\Http\Controllers\CrmController;
 use Modules\Crm\Http\Controllers\SalesOrderController;
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // CRM Pipeline & Sales Orders
     Route::get('/crm/overview', [CrmController::class, 'overview']);
     Route::get('/crm/leads', [CrmController::class, 'indexLeads']);

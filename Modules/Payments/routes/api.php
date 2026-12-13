@@ -12,7 +12,7 @@ Route::middleware('throttle:60,1')->group(function (): void {
     Route::post('/webhooks/flutterwave', [FlutterwaveWebhookController::class, 'handle']);
 });
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::post('/invoices/{invoice}/payments', [PaymentController::class, 'store']);
     Route::get('/payments', [PaymentController::class, 'index']);
     Route::post('/payments/{payment}/verify', [PaymentController::class, 'verify']);

@@ -20,6 +20,7 @@ class SessionController extends Controller
         $currentTokenId = $currentToken instanceof PersonalAccessToken ? $currentToken->id : null;
 
         $sessions = $user->tokens()
+            ->where('name', 'not like', 'verify-email-token%')
             ->latest('id')
             ->limit(25)
             ->get()

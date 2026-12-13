@@ -127,10 +127,14 @@ class SocialAuthService
         }
 
         $raw = method_exists($socialUser, 'getRaw') ? $socialUser->getRaw() : [];
-        if (is_array($raw)) {
+        if (is_array($raw) && $raw !== []) {
             $explicitUnverified = ($raw['email_verified'] ?? null) === false
                 || ($raw['verified_email'] ?? null) === false;
-            if ($explicitUnverified) {
+            $googleMissingVerified = $provider === 'google'
+                && ($raw['email_verified'] ?? null) !== true
+                && ($raw['verified_email'] ?? null) !== true;
+
+            if ($explicitUnverified || $googleMissingVerified) {
                 return $this->errorRedirect(
                     'Please verify your email address with ' . ucfirst($provider) . ' before signing in.',
                     $mode,
@@ -139,13 +143,17 @@ class SocialAuthService
             }
         }
 
-        [$user, $createdBusiness, $isNewUser] = $this->findOrCreateUser->execute(
-            $provider,
-            $providerId,
-            $email,
-            $name,
-            $avatarUrl,
-        );
+        try {
+            [$user, $createdBusiness, $isNewUser] = $this->findOrCreateUser->execute(
+                $provider,
+                $providerId,
+                $email,
+                $name,
+                $avatarUrl,
+            );
+        } catch (\DomainException $e) {
+            return $this->errorRedirect($e->getMessage(), $mode, $appRedirect);
+        }
 
         if ($user->is_suspended) {
             return $this->errorRedirect('Your platform account has been suspended.', $mode, $appRedirect);
@@ -264,8 +272,17 @@ class SocialAuthService
         }
 
         $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-        if (in_array($scheme, ['collectng', 'exp', 'exps'], true)) {
+        if ($scheme === 'collectng') {
             return $trimmed;
+        }
+
+        if (in_array($scheme, ['exp', 'exps'], true)) {
+            $host = strtolower((string) ($parts['host'] ?? ''));
+            if (app()->environment('local', 'testing') || in_array($host, ['localhost', '127.0.0.1'], true)) {
+                return $trimmed;
+            }
+
+            return null;
         }
 
         if (! in_array($scheme, ['http', 'https'], true)) {

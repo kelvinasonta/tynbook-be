@@ -4,6 +4,7 @@ namespace Modules\Documents\Services;
 
 use Modules\Workspace\Models\Business;
 use Modules\Workspace\Models\SupportTicket;
+use Modules\Shared\Support\SecurityHelpers;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class SupportTicketService
@@ -23,13 +24,14 @@ class SupportTicketService
             ->when($status !== '' && $status !== 'all', fn ($q) => $q->where('status', $status))
             ->when($priority !== '' && $priority !== 'all', fn ($q) => $q->where('priority', $priority))
             ->when($search !== '', function ($q) use ($search): void {
-                $q->where(function ($sub) use ($search): void {
-                    $sub->where('ticket_number', 'like', "%{$search}%")
-                        ->orWhere('subject', 'like', "%{$search}%")
-                        ->orWhere('category', 'like', "%{$search}%");
+                $escaped = SecurityHelpers::escapeLike($search);
+                $q->where(function ($sub) use ($escaped): void {
+                    $sub->where('ticket_number', 'like', "%{$escaped}%")
+                        ->orWhere('subject', 'like', "%{$escaped}%")
+                        ->orWhere('category', 'like', "%{$escaped}%");
                 });
             })
-            ->with(['user:id,name,email', 'assignee:id,name,email'])
+            ->with(['user:id,uuid,name,email', 'assignee:id,uuid,name,email'])
             ->withCount('replies')
             ->latest('last_reply_at')
             ->latest('id')
@@ -39,9 +41,9 @@ class SupportTicketService
     public function loadDetails(SupportTicket $ticket): SupportTicket
     {
         return $ticket->load([
-            'user:id,name,email',
-            'assignee:id,name,email',
-            'replies' => fn ($q) => $q->with('user:id,name,email')->orderBy('id'),
+            'user:id,uuid,name,email',
+            'assignee:id,uuid,name,email',
+            'replies' => fn ($q) => $q->with('user:id,uuid,name,email')->orderBy('id'),
         ]);
     }
 

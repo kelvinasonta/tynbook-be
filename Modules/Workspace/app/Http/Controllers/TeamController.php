@@ -20,7 +20,9 @@ use Modules\Workspace\Http\Requests\UpdateMemberPermissionsRequest;
 use Modules\Workspace\Http\Requests\UpdateMemberRoleRequest;
 use Modules\Workspace\Http\Requests\UpdateMemberStatusRequest;
 use Modules\Workspace\Models\TeamInvitation;
+use Modules\Auth\Http\Resources\UserResource;
 use Modules\Auth\Models\User;
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Services\TeamService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -94,8 +96,8 @@ class TeamController extends Controller
 
         return response()->json([
             'token' => $result['token'],
-            'user' => $result['user'],
-            'business' => $result['business'],
+            'user' => new UserResource($result['user']),
+            'business' => new BusinessResource($result['business']),
             'role' => $result['role'],
             'permissions' => $result['permissions'],
             'organizations' => $this->userOrganizationsPayload($result['user'], $result['business']),

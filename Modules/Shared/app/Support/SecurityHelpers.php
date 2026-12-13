@@ -30,7 +30,11 @@ class SecurityHelpers
         $reqHost = strtolower((string) $parsedRequested['host']);
         $cfgHost = strtolower((string) ($parsedConfigured['host'] ?? 'localhost'));
 
-        $allowedHosts = array_filter([$cfgHost, 'localhost', '127.0.0.1']);
+        $allowedHosts = array_filter(
+            app()->environment(['local', 'testing'])
+                ? [$cfgHost, 'localhost', '127.0.0.1']
+                : [$cfgHost]
+        );
         if (! in_array($reqHost, $allowedHosts, true)) {
             return $configured;
         }
@@ -69,6 +73,18 @@ class SecurityHelpers
                 foreach ($ips as $ip) {
                     if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
                         throw new InvalidArgumentException('Endpoint resolves to a private or reserved network address.');
+                    }
+                }
+            }
+
+            if (function_exists('dns_get_record')) {
+                $aaaaRecords = @dns_get_record($host, DNS_AAAA);
+                if (is_array($aaaaRecords)) {
+                    foreach ($aaaaRecords as $record) {
+                        $ipv6 = (string) ($record['ipv6'] ?? '');
+                        if ($ipv6 !== '' && filter_var($ipv6, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                            throw new InvalidArgumentException('Endpoint resolves to a private or reserved IPv6 network address.');
+                        }
                     }
                 }
             }

@@ -29,7 +29,9 @@ class EnsureEmailVerified
         }
 
         $token = $user?->currentAccessToken();
-        if ($token instanceof PersonalAccessToken && $token->abilities === ['verify-email']) {
+        if ($token instanceof PersonalAccessToken
+            && in_array('verify-email', $token->abilities ?? [], true)
+            && ! in_array('*', $token->abilities ?? [], true)) {
             throw new EmailNotVerified('Temporary verification token cannot access this resource.');
         }
 

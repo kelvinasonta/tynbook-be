@@ -39,7 +39,7 @@ class DocumentVaultService
 
         $uploaderIds = $documents->pluck('uploaded_by')->filter()->unique()->values();
         $uploaders = $uploaderIds->isNotEmpty()
-            ? User::whereIn('id', $uploaderIds)->get(['id', 'name', 'email'])->keyBy('id')
+            ? User::whereIn('id', $uploaderIds)->get(['id', 'uuid', 'name', 'email'])->keyBy('id')
             : collect();
 
         $payload = $documents->map(fn (CompanyDocument $doc) => [

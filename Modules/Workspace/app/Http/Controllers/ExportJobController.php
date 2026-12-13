@@ -27,7 +27,7 @@ class ExportJobController extends Controller
             ->update(['status' => ExportJob::STATUS_EXPIRED]);
 
         $jobs = ExportJob::where('business_id', $business->id)
-            ->with('user:id,name,email')
+            ->with('user:id,uuid,name,email')
             ->orderByDesc('id')
             ->limit(25)
             ->get();

@@ -21,15 +21,9 @@ class VerifyEmailAction
     {
         $user = User::whereRaw('LOWER(email) = ?', [$data->email])->first();
 
-        if (! $user) {
+        if (! $user || $user->hasVerifiedEmail()) {
             throw ValidationException::withMessages([
-                'email' => ['We could not verify this email address.'],
-            ]);
-        }
-
-        if ($user->hasVerifiedEmail()) {
-            throw ValidationException::withMessages([
-                'email' => ['This email address is already verified. Please sign in.'],
+                'email' => ['Unable to verify this email address. Please check your code or sign in.'],
             ]);
         }
 

@@ -380,7 +380,10 @@ class PaystackWebhookService
 
         $email = trim((string) ($data['customer']['email'] ?? ''));
         if ($email !== '') {
-            return Business::where('email', $email)->first();
+            $matches = Business::where('email', $email)->limit(2)->get();
+            if ($matches->count() === 1) {
+                return $matches->first();
+            }
         }
 
         return null;

@@ -5,7 +5,9 @@ namespace Modules\Auth\Http\Controllers;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Auth\Http\Requests\ExchangeOAuthCodeRequest;
+use Modules\Auth\Http\Resources\UserResource;
 use Modules\Auth\Services\SocialAuthService;
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Shared\Exceptions\FeatureDisabledException;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Shared\Services\FeatureFlagService;
@@ -74,6 +76,8 @@ class SocialAuthController extends Controller
 
         return response()->json([
             ...$result,
+            'user' => new UserResource($result['user']),
+            'business' => $result['business'] ? new BusinessResource($result['business']) : null,
             'organizations' => $this->userOrganizationsPayload($result['user'], $result['business']),
         ]);
     }

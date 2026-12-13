@@ -72,8 +72,8 @@ class InvoiceQueryService
             'items',
             'sourceQuote:id,uuid,invoice_number,document_type,approval_status',
             'convertedInvoice:id,uuid,invoice_number,status,net_payable_kobo,early_discount_kobo,late_fee_kobo,paid_kobo',
-            'creditOverrider:id,name,email',
-            'creditApprover:id,name,email',
+            'creditOverrider:id,uuid,name,email',
+            'creditApprover:id,uuid,name,email',
             'payments' => fn ($q) => $q->with('receipt:id,payment_id,receipt_number,public_token')->latest('paid_at'),
             'chaserLogs' => fn ($q) => $q->latest('sent_at'),
         ]);

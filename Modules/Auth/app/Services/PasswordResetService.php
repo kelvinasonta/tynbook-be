@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Auth\Models\User;
@@ -17,6 +18,7 @@ use Throwable;
 class PasswordResetService
 {
     public const TOKEN_TTL_MINUTES = 60;
+    private const MAX_RESET_ATTEMPTS = 5;
 
     public function sendResetLink(string $email): void
     {
@@ -48,11 +50,21 @@ class PasswordResetService
     public function resetPassword(string $email, string $token, string $newPassword, ?string $ipAddress = null): void
     {
         $normalized = strtolower(trim($email));
+        $ipKey = 'password_reset:' . sha1($normalized . '|' . ($ipAddress ?? 'unknown'));
+        $tokenKey = 'password_reset_token:' . sha1($normalized);
+
+        if (RateLimiter::tooManyAttempts($ipKey, self::MAX_RESET_ATTEMPTS)) {
+            throw ValidationException::withMessages([
+                'token' => ['Too many invalid password reset attempts. Please try again later.'],
+            ]);
+        }
+
         $record = DB::table('password_reset_tokens')
             ->where('email', $normalized)
             ->first();
 
         if (! $record) {
+            RateLimiter::hit($ipKey, 900);
             throw ValidationException::withMessages([
                 'token' => ['This password reset link is invalid or has already been used.'],
             ]);
@@ -68,10 +80,25 @@ class PasswordResetService
         }
 
         if (! Hash::check($token, (string) $record->token)) {
+            RateLimiter::hit($ipKey, 900);
+            RateLimiter::hit($tokenKey, self::TOKEN_TTL_MINUTES * 60);
+
+            if (RateLimiter::tooManyAttempts($tokenKey, self::MAX_RESET_ATTEMPTS)) {
+                DB::table('password_reset_tokens')->where('email', $normalized)->delete();
+                RateLimiter::clear($tokenKey);
+
+                throw ValidationException::withMessages([
+                    'token' => ['Too many invalid attempts. Please request a new password reset link.'],
+                ]);
+            }
+
             throw ValidationException::withMessages([
                 'token' => ['This password reset link is invalid or has already been used.'],
             ]);
         }
+
+        RateLimiter::clear($ipKey);
+        RateLimiter::clear($tokenKey);
 
         $user = User::query()->whereRaw('LOWER(email) = ?', [$normalized])->first();
         if (! $user) {

@@ -11,6 +11,7 @@ use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Workspace\Http\Requests\StoreOrganizationRequest;
 use Modules\Workspace\Http\Requests\UpdateOrganizationRequest;
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Shared\Http\Requests\UploadOrganizationLogoRequest;
 use Modules\Workspace\Models\Business;
 use Modules\Shared\Services\PermissionCatalog;
@@ -66,7 +67,7 @@ class OrganizationController extends Controller
 
         return response()->json([
             'organization' => $this->formatOrganizationSummary($fresh, $user, $fresh->id),
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'role' => 'owner',
             'permissions' => PermissionCatalog::allKeys(),
             'organizations' => $this->userOrganizationsPayload($user->fresh(), $fresh),
@@ -102,7 +103,7 @@ class OrganizationController extends Controller
 
         return response()->json([
             'organization' => $this->formatOrganizationSummary($fresh, $user, $active?->id),
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organizations' => $this->userOrganizationsPayload($user, $active),
         ]);
     }
@@ -128,7 +129,7 @@ class OrganizationController extends Controller
         $active = $user->activeBusiness();
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organization' => $this->formatOrganizationSummary($fresh, $user, $active?->id),
             'invoice_preferences' => $fresh->invoice_preferences,
         ]);
@@ -154,7 +155,7 @@ class OrganizationController extends Controller
         $fresh = $result['business'];
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organization' => $this->formatOrganizationSummary($fresh, $user, $fresh->id),
             'role' => $role,
             'permissions' => $result['permissions'],
@@ -175,7 +176,7 @@ class OrganizationController extends Controller
         $active = $user->activeBusiness();
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organization' => $this->formatOrganizationSummary($fresh, $user, $active?->id),
             'organizations' => $this->userOrganizationsPayload($user, $active),
             'logo_url' => $fresh->logo_url,
@@ -195,7 +196,7 @@ class OrganizationController extends Controller
         $active = $user->activeBusiness();
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organization' => $this->formatOrganizationSummary($fresh, $user, $active?->id),
             'organizations' => $this->userOrganizationsPayload($user, $active),
         ]);

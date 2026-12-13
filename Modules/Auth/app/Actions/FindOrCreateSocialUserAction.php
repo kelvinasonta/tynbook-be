@@ -32,6 +32,10 @@ class FindOrCreateSocialUserAction
                 ->first();
 
             if ($user) {
+                if ($user->is_suspended) {
+                    return [$user, null, false];
+                }
+
                 $user->forceFill([
                     'avatar_url' => $avatarUrl ?: $user->avatar_url,
                     'last_login_at' => now(),
@@ -42,13 +46,22 @@ class FindOrCreateSocialUserAction
 
             $existingByEmail = User::whereRaw('LOWER(email) = ?', [$email])->first();
             if ($existingByEmail) {
+                if ($existingByEmail->is_suspended) {
+                    return [$existingByEmail, null, false];
+                }
+
+                if ($existingByEmail->email_verified_at === null) {
+                    throw new \DomainException('An unverified account exists for this email. Please verify your email before linking social sign-in.');
+                }
+
                 $existingByEmail->forceFill([
                     'oauth_provider' => $existingByEmail->oauth_provider ?: $provider,
                     'oauth_provider_id' => $existingByEmail->oauth_provider_id ?: $providerId,
                     'avatar_url' => $avatarUrl ?: $existingByEmail->avatar_url,
-                    'email_verified_at' => $existingByEmail->email_verified_at ?? now(),
                     'last_login_at' => now(),
                 ])->save();
+
+                $existingByEmail->tokens()->where('name', 'like', 'verify-email-token%')->delete();
 
                 return [$existingByEmail->fresh(), null, false];
             }

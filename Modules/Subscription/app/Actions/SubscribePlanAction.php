@@ -2,6 +2,7 @@
 
 namespace Modules\Subscription\Actions;
 
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Models\Business;
 use Modules\Subscription\Models\SubscriptionPayment;
 use Modules\Auth\Models\User;
@@ -53,7 +54,7 @@ class SubscribePlanAction
             ], $ipAddress);
 
             return response()->json([
-                'business' => $updatedBusiness,
+                'business' => new BusinessResource($updatedBusiness),
                 'usage' => $this->entitlements->usageSummary($updatedBusiness),
             ]);
         }

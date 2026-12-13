@@ -91,10 +91,23 @@ class FlutterwaveWebhookController extends Controller
 
         // 2. Invoice Payment reconciliation
         $invoiceUuid = trim((string) ($meta['invoice_uuid'] ?? ''));
+        $invoiceToken = trim((string) ($meta['invoice_token'] ?? ''));
         $invoiceNumber = trim((string) ($meta['invoice_number'] ?? ''));
-        $invoice = $invoiceUuid !== ''
-            ? Invoice::where('uuid', $invoiceUuid)->with('business')->first()
-            : ($invoiceNumber !== '' ? Invoice::where('invoice_number', $invoiceNumber)->with('business')->first() : null);
+        $businessId = (int) ($meta['business_id'] ?? 0);
+        $businessUuid = trim((string) ($meta['business_uuid'] ?? ''));
+
+        $invoice = null;
+        if ($invoiceUuid !== '') {
+            $invoice = Invoice::where('uuid', $invoiceUuid)->with('business')->first();
+        } elseif ($invoiceToken !== '') {
+            $invoice = Invoice::where('public_token', $invoiceToken)->with('business')->first();
+        } elseif ($invoiceNumber !== '' && ($businessId > 0 || $businessUuid !== '')) {
+            $invoice = Invoice::where('invoice_number', $invoiceNumber)
+                ->when($businessId > 0, fn ($q) => $q->where('business_id', $businessId))
+                ->when($businessUuid !== '', fn ($q) => $q->whereHas('business', fn ($bq) => $bq->where('uuid', $businessUuid)))
+                ->with('business')
+                ->first();
+        }
 
         if (! $invoice || $amountKobo <= 0) {
             return response()->json(['status' => 'ignored', 'reason' => 'no_matching_record']);

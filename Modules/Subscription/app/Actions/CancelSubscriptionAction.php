@@ -2,6 +2,7 @@
 
 namespace Modules\Subscription\Actions;
 
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Models\Business;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
@@ -48,7 +49,7 @@ class CancelSubscriptionAction
 
         return response()->json([
             'status' => $immediate ? 'cancelled_immediately' : 'cancelled_at_period_end',
-            'business' => $updatedBusiness,
+            'business' => new BusinessResource($updatedBusiness),
             'usage' => $this->entitlements->usageSummary($updatedBusiness),
         ]);
     }

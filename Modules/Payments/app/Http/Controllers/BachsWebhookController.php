@@ -89,12 +89,25 @@ class BachsWebhookController extends Controller
             return response()->json(['status' => 'processed', 'scope' => 'subscription']);
         }
 
-        // 2. Invoice Payment reconciliation (when metadata.invoice_number or invoice_uuid is present)
+        // 2. Invoice Payment reconciliation (scoped by UUID, public token, or business + invoice_number)
         $invoiceNumber = trim((string) ($metadata['invoice_number'] ?? ''));
         $invoiceUuid = trim((string) ($metadata['invoice_uuid'] ?? ''));
-        $invoice = $invoiceUuid !== ''
-            ? Invoice::where('uuid', $invoiceUuid)->with('business')->first()
-            : ($invoiceNumber !== '' ? Invoice::where('invoice_number', $invoiceNumber)->with('business')->first() : null);
+        $invoiceToken = trim((string) ($metadata['invoice_token'] ?? ''));
+        $businessId = (int) ($metadata['business_id'] ?? 0);
+        $businessUuid = trim((string) ($metadata['business_uuid'] ?? ''));
+
+        $invoice = null;
+        if ($invoiceUuid !== '') {
+            $invoice = Invoice::where('uuid', $invoiceUuid)->with('business')->first();
+        } elseif ($invoiceToken !== '') {
+            $invoice = Invoice::where('public_token', $invoiceToken)->with('business')->first();
+        } elseif ($invoiceNumber !== '' && ($businessId > 0 || $businessUuid !== '')) {
+            $invoice = Invoice::where('invoice_number', $invoiceNumber)
+                ->when($businessId > 0, fn ($q) => $q->where('business_id', $businessId))
+                ->when($businessUuid !== '', fn ($q) => $q->whereHas('business', fn ($bq) => $bq->where('uuid', $businessUuid)))
+                ->with('business')
+                ->first();
+        }
 
         if (! $invoice) {
             return response()->json(['status' => 'ignored', 'reason' => 'no_matching_record']);

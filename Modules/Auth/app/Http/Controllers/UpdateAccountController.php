@@ -5,6 +5,7 @@ namespace Modules\Auth\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Auth\Http\Resources\UserResource;
 
 class UpdateAccountController extends Controller
 {
@@ -32,6 +33,6 @@ class UpdateAccountController extends Controller
             'timezone' => $data['timezone'] ?? $user->timezone,
         ]);
 
-        return response()->json(['user' => $user->fresh()]);
+        return response()->json(['user' => new UserResource($user->fresh())]);
     }
 }

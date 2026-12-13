@@ -2,6 +2,7 @@
 
 namespace Modules\Subscription\Actions;
 
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Models\Business;
 use Modules\Subscription\Models\SubscriptionPayment;
 use Modules\Auth\Models\User;
@@ -31,7 +32,7 @@ class VerifySubscriptionPaymentAction
         if ($subPayment->status === SubscriptionPayment::STATUS_CONFIRMED) {
             return response()->json([
                 'status' => 'already_processed',
-                'business' => $business->fresh(),
+                'business' => new BusinessResource($business->fresh()),
                 'usage' => $this->entitlements->usageSummary($business->fresh()),
                 'subscription_payment' => $subPayment,
             ]);
@@ -80,7 +81,7 @@ class VerifySubscriptionPaymentAction
         return response()->json([
             'status' => 'confirmed',
             'provider' => $gateway->key(),
-            'business' => $updatedBusiness,
+            'business' => new BusinessResource($updatedBusiness),
             'usage' => $this->entitlements->usageSummary($updatedBusiness),
             'subscription_payment' => $subPayment->fresh(),
         ]);
