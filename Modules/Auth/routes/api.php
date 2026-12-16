@@ -14,16 +14,18 @@ use Modules\Auth\Http\Controllers\UpdateBusinessController;
 use Modules\Auth\Http\Controllers\UpdatePasswordController;
 
 // Public Auth (rate-limited)
+Route::post('/auth/register', RegisterController::class)
+    ->middleware('throttle:auth-register');
 Route::post('/auth/forgot-password', [PasswordResetController::class, 'forgot'])
     ->middleware('throttle:password-reset');
+Route::post('/auth/email/resend', [EmailVerificationController::class, 'resend'])
+    ->middleware('throttle:auth-email-resend');
 
 Route::middleware('throttle:15,1')->group(function (): void {
-    Route::post('/auth/register', RegisterController::class);
     Route::post('/auth/login', LoginController::class);
     Route::post('/auth/reset-password', [PasswordResetController::class, 'reset']);
     Route::get('/auth/email/status', [EmailVerificationController::class, 'status']);
     Route::post('/auth/email/verify', [EmailVerificationController::class, 'verify']);
-    Route::post('/auth/email/resend', [EmailVerificationController::class, 'resend']);
     Route::get('/auth/oauth/providers', [SocialAuthController::class, 'providers']);
     Route::get('/auth/oauth/{provider}/redirect', [SocialAuthController::class, 'redirect']);
     Route::get('/auth/oauth/{provider}/callback', [SocialAuthController::class, 'callback']);

@@ -34,7 +34,7 @@ class LoginAction
             throw new TooManyLoginAttempts(RateLimiter::availableIn($throttleKey));
         }
 
-        $user = User::whereRaw('LOWER(email) = ?', [$data->email])->first();
+        $user = User::where('email', $data->email)->first();
 
         if (! $user || ! Hash::check($data->password, (string) $user->password)) {
             RateLimiter::hit($throttleKey, 60);

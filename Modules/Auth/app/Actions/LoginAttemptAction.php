@@ -23,7 +23,7 @@ class LoginAttemptAction
 
         $normalizedEmail = strtolower(trim($email));
         $resolvedUserId = $userId ?? User::query()
-            ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+            ->where('email', $normalizedEmail)
             ->value('id');
 
         $ua = (string) ($context->userAgent ?? '');
