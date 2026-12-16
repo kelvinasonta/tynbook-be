@@ -14,6 +14,7 @@ use Modules\Auth\Events\PasswordChangedEvent;
 use Modules\Auth\Exceptions\SameAsOldPasswordException;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Support\DateHelpers;
 use Throwable;
 
 class UpdatePasswordController extends Controller
@@ -67,7 +68,7 @@ class UpdatePasswordController extends Controller
             $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:5173'), '/');
             PasswordChangedEvent::dispatch(
                 $user,
-                now()->utc()->format('M j, Y \a\t H:i \U\T\C'),
+                DateHelpers::formatUtcTimestamp(),
                 (string) ($request->ip() ?? 'unknown'),
                 $frontendBase.'/forgot-password',
             );
