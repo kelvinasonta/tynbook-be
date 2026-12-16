@@ -44,7 +44,7 @@ class FindOrCreateSocialUserAction
                 return [$user->fresh(), null, false];
             }
 
-            $existingByEmail = User::whereRaw('LOWER(email) = ?', [$email])->first();
+            $existingByEmail = User::where('email', $email)->first();
             if ($existingByEmail) {
                 if ($existingByEmail->is_suspended) {
                     return [$existingByEmail, null, false];
