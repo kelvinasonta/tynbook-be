@@ -52,6 +52,18 @@ class UpdateBusinessAction
             unset($validated['einvoice_api_secret']);
         }
 
+        if (! empty($validated['clear_paystack_secret_key'])) {
+            $validated['paystack_secret_key'] = null;
+        } elseif (array_key_exists('paystack_secret_key', $validated)) {
+            $trimmedSecret = trim((string) $validated['paystack_secret_key']);
+            if ($trimmedSecret === '') {
+                unset($validated['paystack_secret_key']);
+            } else {
+                $validated['paystack_secret_key'] = $trimmedSecret;
+            }
+        }
+        unset($validated['clear_paystack_secret_key']);
+
         $before = $business->only(self::TRACKED_FIELDS);
 
         $business->update($validated);
