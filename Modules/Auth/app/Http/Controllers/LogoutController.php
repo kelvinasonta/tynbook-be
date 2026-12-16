@@ -6,12 +6,16 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
+use Modules\Auth\Actions\RevokeUserSessionsAction;
 use Modules\Shared\Services\AuditLogger;
 
 class LogoutController extends Controller
 {
-    public function __invoke(Request $request, AuditLogger $audit): JsonResponse
-    {
+    public function __invoke(
+        Request $request,
+        AuditLogger $audit,
+        RevokeUserSessionsAction $revokeSessions,
+    ): JsonResponse {
         $user = $request->user();
         $active = $user?->activeBusiness();
         if ($active && $user) {
@@ -19,8 +23,8 @@ class LogoutController extends Controller
         }
 
         $currentToken = $user?->currentAccessToken();
-        if ($currentToken instanceof PersonalAccessToken) {
-            $currentToken->delete();
+        if ($user && $currentToken instanceof PersonalAccessToken) {
+            $revokeSessions->revokeTokenById($user, $currentToken->id);
         }
 
         return response()->json(['message' => 'Logged out']);

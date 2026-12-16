@@ -2,11 +2,15 @@
 
 namespace Modules\Auth\Services;
 
+use Modules\Auth\Actions\RevokeUserSessionsAction;
 use Modules\Auth\Models\User;
 use Modules\Shared\Data\RequestContextData;
 
 class AuthService
 {
+    public function __construct(
+        private readonly RevokeUserSessionsAction $revokeSessions,
+    ) {}
     /**
      * @param  list<string>  $abilities
      */
@@ -37,7 +41,7 @@ class AuthService
         array $abilities = ['verify-email'],
     ): string {
         // Prune any previous unconsumed verification tokens so they don't accumulate
-        $user->tokens()->where('name', 'like', "{$name}%")->delete();
+        $this->revokeSessions->revokeTokensByPrefix($user, $name);
 
         $parts = array_filter([
             $name,

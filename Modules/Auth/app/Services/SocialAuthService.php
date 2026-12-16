@@ -164,7 +164,7 @@ class SocialAuthService
         } else {
             $active = $user->activeBusiness();
             if ($active && $user->active_business_id === null) {
-                $user->forceFill(['active_business_id' => $active->id])->save();
+                app(\Modules\Auth\Actions\SetActiveBusinessAction::class)->execute($user, $active);
             }
             if ($active && $active->status === 'active') {
                 $this->tenancy->ensureProvisioned($active);
@@ -211,7 +211,7 @@ class SocialAuthService
         }
 
         if ($user->is_suspended) {
-            $accessToken->delete();
+            app(\Modules\Auth\Actions\RevokeUserSessionsAction::class)->revokeTokenById($user, $accessToken->id);
 
             return response()->json(['message' => 'Your platform account has been suspended.'], 403);
         }

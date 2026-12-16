@@ -4,6 +4,7 @@ namespace Modules\Auth\Http\Controllers;
 
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
+use Modules\Auth\Actions\UnlinkSocialAccountAction;
 use Modules\Auth\Http\Requests\ExchangeOAuthCodeRequest;
 use Modules\Auth\Http\Resources\UserResource;
 use Modules\Auth\Services\SocialAuthService;
@@ -79,6 +80,28 @@ class SocialAuthController extends Controller
             'user' => new UserResource($result['user']),
             'business' => $result['business'] ? new BusinessResource($result['business']) : null,
             'organizations' => $this->userOrganizationsPayload($result['user'], $result['business']),
+        ]);
+    }
+
+    public function unlink(Request $request, UnlinkSocialAccountAction $unlinkSocial): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user->oauth_provider) {
+            return response()->json(['message' => 'No social account is currently linked.'], 422);
+        }
+
+        if (! $user->password) {
+            return response()->json([
+                'message' => 'Please set a password before disconnecting your social sign-in method.',
+            ], 422);
+        }
+
+        $updated = $unlinkSocial->execute($user, $request->ip());
+
+        return response()->json([
+            'message' => 'Social sign-in method disconnected.',
+            'user' => new UserResource($updated),
         ]);
     }
 }

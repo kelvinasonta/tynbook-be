@@ -4,6 +4,7 @@ namespace Modules\Auth\Http\Requests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rules\Password;
 use Override;
 
 class RegisterRequest extends FormRequest
@@ -18,10 +19,20 @@ class RegisterRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $updates = [];
+
         if ($this->has('email')) {
-            $this->merge([
-                'email' => strtolower(trim((string) $this->input('email'))),
-            ]);
+            $updates['email'] = strtolower(trim((string) $this->input('email')));
+        }
+
+        if (! $this->filled('first_name') && ! $this->filled('last_name') && $this->filled('name')) {
+            $parts = preg_split('/\s+/', trim((string) $this->input('name')), 2) ?: [];
+            $updates['first_name'] = $parts[0] ?? '';
+            $updates['last_name'] = $parts[1] ?? ($parts[0] ?? '');
+        }
+
+        if ($updates !== []) {
+            $this->merge($updates);
         }
     }
 
@@ -36,7 +47,7 @@ class RegisterRequest extends FormRequest
             'first_name' => ['required', 'string', 'max:120'],
             'last_name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => ['required', 'string', Password::defaults()],
             //'password' => ['required', 'string', 'min:6', 'regex:/^(?=.*?[A-Z])(?=.*?[a-z])(?=.*?[0-9])(?=.*?[#?!@$%^&*-]).{6,}$/'],
             'business_name' => ['required', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:32'],

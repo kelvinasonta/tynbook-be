@@ -5,11 +5,12 @@ namespace Modules\Auth\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use Laravel\Sanctum\PersonalAccessToken;
+use Modules\Auth\Actions\UpdatePasswordAction;
 use Modules\Auth\Events\PasswordChangedEvent;
 use Modules\Auth\Exceptions\SameAsOldPasswordException;
 use Modules\Auth\Models\User;
@@ -21,6 +22,7 @@ class UpdatePasswordController extends Controller
 {
     public function __construct(
         private readonly AuditLogger $auditLogger,
+        private readonly UpdatePasswordAction $updatePassword,
     ) {}
 
     public function __invoke(Request $request): JsonResponse
@@ -28,7 +30,7 @@ class UpdatePasswordController extends Controller
         $user = $request->user();
         $data = $request->validate([
             'current_password' => ['nullable', 'string'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['required', 'string', 'confirmed', Password::defaults()],
             'revoke_other_sessions' => ['sometimes', 'boolean'],
         ]);
 
@@ -44,23 +46,17 @@ class UpdatePasswordController extends Controller
             throw new SameAsOldPasswordException(field: 'password');
         }
 
-        $user->update(['password' => Hash::make($data['password'])]);
+        $currentToken = $user->currentAccessToken();
+        $currentTokenId = $currentToken instanceof PersonalAccessToken ? $currentToken->id : null;
+        $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
 
-        if ($request->boolean('revoke_other_sessions', true)) {
-            $currentToken = $user->currentAccessToken();
-            $currentTokenId = $currentToken instanceof PersonalAccessToken ? $currentToken->id : null;
-            $user->tokens()
-                ->when($currentTokenId, fn ($q) => $q->where('id', '!=', $currentTokenId))
-                ->delete();
-
-            if ($request->hasSession()) {
-                $currentSessionId = $request->session()->getId();
-                DB::table('sessions')
-                    ->where('user_id', $user->id)
-                    ->where('id', '!=', $currentSessionId)
-                    ->delete();
-            }
-        }
+        $this->updatePassword->execute(
+            $user,
+            (string) $data['password'],
+            $request->boolean('revoke_other_sessions', true),
+            $currentTokenId,
+            $currentSessionId,
+        );
 
         $this->logPasswordChange($user, 'succeeded', $request);
 
@@ -70,7 +66,7 @@ class UpdatePasswordController extends Controller
                 $user,
                 DateHelpers::formatUtcTimestamp(),
                 (string) ($request->ip() ?? 'unknown'),
-                $frontendBase.'/forgot-password',
+                $frontendBase . '/forgot-password',
             );
         } catch (Throwable $e) {
             Log::warning('Password change confirmation event dispatch failed', [

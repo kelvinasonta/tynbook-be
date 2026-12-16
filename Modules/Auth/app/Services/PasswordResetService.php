@@ -4,12 +4,12 @@ namespace Modules\Auth\Services;
 
 use Illuminate\Support\Facades\Log;
 use Modules\Auth\Actions\CreatePasswordResetTokenAction;
+use Modules\Auth\Actions\FindUserAction;
 use Modules\Auth\Actions\PasswordResetAttemptAction;
 use Modules\Auth\Actions\ResetUserPasswordAction;
 use Modules\Auth\Actions\ValidatePasswordResetTokenAction;
 use Modules\Auth\Events\ForgotPasswordEvent;
 use Modules\Auth\Events\PasswordChangedEvent;
-use Modules\Auth\Models\User;
 use Modules\Shared\Services\RateLimitService;
 use Modules\Shared\Support\DateHelpers;
 use Throwable;
@@ -23,6 +23,7 @@ class PasswordResetService
 
     public function __construct(
         private readonly RateLimitService $rateLimiter,
+        private readonly FindUserAction $findUser,
         private readonly CreatePasswordResetTokenAction $createTokenAction,
         private readonly ValidatePasswordResetTokenAction $validateTokenAction,
         private readonly ResetUserPasswordAction $resetUserPasswordAction,
@@ -53,7 +54,7 @@ class PasswordResetService
             return;
         }
 
-        $user = User::where('email', $email)->first();
+        $user = $this->findUser->byEmail($email);
         if (! $user) {
             $this->attemptLogger->execute('request', 'user_not_found', $emailHash, $ipAddress, $userAgent);
 

@@ -5,6 +5,8 @@ namespace Modules\Auth\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Auth\Actions\RevokeUserSessionsAction;
+use Modules\Auth\Actions\SetActiveBusinessAction;
 use Modules\Auth\Data\VerifyEmailData;
 use Modules\Auth\Http\Requests\ResendVerificationRequest;
 use Modules\Auth\Http\Requests\VerifyEmailRequest;
@@ -31,18 +33,20 @@ class EmailVerificationController extends Controller
         VerifyEmailRequest $request,
         RoleService $roleService,
         FeatureFlagService $featureFlags,
+        RevokeUserSessionsAction $revokeSessions,
+        SetActiveBusinessAction $setActiveBusiness,
     ): JsonResponse {
         $data = VerifyEmailData::fromArray($request->validated());
         $user = $this->emailVerificationService->verify($data);
 
         // Revoke temporary verification tokens and issue a full SPA token
-        $user->tokens()->where('name', 'like', 'verify-email-token%')->delete();
+        $revokeSessions->revokeTokensByPrefix($user, 'verify-email-token');
 
         $context = RequestContextData::fromRequest($request);
         $active = $user->activeBusiness();
 
         if ($active && $user->active_business_id === null) {
-            $user->forceFill(['active_business_id' => $active->id])->save();
+            $setActiveBusiness->execute($user, $active);
         }
         if ($active && $active->status === 'active') {
             app(TenantDatabaseManager::class)->ensureProvisioned($active);

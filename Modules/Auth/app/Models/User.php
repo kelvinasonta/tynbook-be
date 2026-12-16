@@ -50,6 +50,8 @@ class User extends Authenticatable implements MustVerifyEmail
 
     protected $hidden = [
         'password',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
         'remember_token',
         'paystack_customer_code',
         'paystack_subscription_code',
@@ -166,6 +168,11 @@ class User extends Authenticatable implements MustVerifyEmail
         });
     }
 
+    public function hasTwoFactorEnabled(): bool
+    {
+        return $this->two_factor_confirmed_at !== null && ! empty($this->two_factor_secret);
+    }
+
     /**
      * Get the attributes that should be cast.
      *
@@ -176,6 +183,9 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'encrypted:array',
+            'two_factor_confirmed_at' => 'datetime',
             'is_super_admin' => 'boolean',
             'is_suspended' => 'boolean',
             'last_login_at' => 'datetime',

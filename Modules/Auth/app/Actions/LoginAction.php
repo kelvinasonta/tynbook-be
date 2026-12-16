@@ -4,7 +4,10 @@ namespace Modules\Auth\Actions;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Modules\Auth\Data\LoginData;
 use Modules\Auth\Events\EmailVerificationRequested;
@@ -12,10 +15,14 @@ use Modules\Auth\Exceptions\AccountSuspended;
 use Modules\Auth\Exceptions\EmailNotVerified;
 use Modules\Auth\Exceptions\InvalidCredentials;
 use Modules\Auth\Exceptions\TooManyLoginAttempts;
+use Modules\Auth\Models\LoginAttempt;
 use Modules\Auth\Models\User;
 use Modules\Auth\Services\AuthService;
+use Modules\Notifications\Mail\NewDeviceLoginMail;
 use Modules\Shared\Data\RequestContextData;
 use Modules\Shared\Services\CacheService;
+use Modules\Shared\Support\DateHelpers;
+use Throwable;
 
 class LoginAction
 {
@@ -69,6 +76,8 @@ class LoginAction
 
         RateLimiter::clear($throttleKey);
 
+        $isNewDeviceOrIp = $this->isUnrecognizedDevice($user, $context);
+
         DB::transaction(function () use ($user, $data, $context) {
             $this->loginAttemptAction->execute($data->email, true, $context, null, $user->id);
 
@@ -78,6 +87,57 @@ class LoginAction
             ])->save();
         });
 
+        if ($isNewDeviceOrIp) {
+            $this->dispatchNewDeviceAlert($user, $context);
+        }
+
         return $user;
+    }
+
+    private function isUnrecognizedDevice(User $user, RequestContextData $context): bool
+    {
+        if (! Schema::hasTable('login_attempts')) {
+            return false;
+        }
+
+        $priorSuccesses = LoginAttempt::where('user_id', $user->id)
+            ->where('successful', true);
+
+        if (! (clone $priorSuccesses)->exists()) {
+            return false;
+        }
+
+        $deviceLabel = LoginAttemptAction::formatDeviceLabel((string) ($context->userAgent ?? ''));
+        $ip = $context->ipAddress;
+
+        return ! $priorSuccesses
+            ->where(function ($query) use ($ip, $deviceLabel): void {
+                if ($ip) {
+                    $query->where('ip_address', $ip);
+                }
+                $query->orWhere('device_label', $deviceLabel);
+            })
+            ->exists();
+    }
+
+    private function dispatchNewDeviceAlert(User $user, RequestContextData $context): void
+    {
+        try {
+            $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:5173'), '/');
+            $deviceLabel = LoginAttemptAction::formatDeviceLabel((string) ($context->userAgent ?? ''));
+
+            Mail::to($user->email)->queue(new NewDeviceLoginMail(
+                $user,
+                $deviceLabel,
+                $context->ipAddress ?: 'unknown',
+                DateHelpers::formatUtcTimestamp(),
+                $frontendBase . '/forgot-password',
+            ));
+        } catch (Throwable $e) {
+            Log::warning('New device login alert failed', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 }

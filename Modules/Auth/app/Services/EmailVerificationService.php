@@ -3,6 +3,7 @@
 namespace Modules\Auth\Services;
 
 use Illuminate\Support\Facades\Log;
+use Modules\Auth\Actions\FindUserAction;
 use Modules\Auth\Actions\SendEmailVerificationAction;
 use Modules\Auth\Actions\VerifyEmailAction;
 use Modules\Auth\Data\VerifyEmailData;
@@ -17,6 +18,7 @@ class EmailVerificationService
     public function __construct(
         private readonly VerifyEmailAction $verifyAction,
         private readonly SendEmailVerificationAction $sendAction,
+        private readonly FindUserAction $findUser,
         private readonly CacheService $cache,
     ) {}
 
@@ -31,7 +33,7 @@ class EmailVerificationService
 
     public function resend(string $email, ?string $frontendUrl = null): void
     {
-        $user = User::where('email', strtolower(trim($email)))->first();
+        $user = $this->findUser->byEmail($email);
 
         if (! $user || $user->hasVerifiedEmail()) {
             return;
