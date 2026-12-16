@@ -4,7 +4,11 @@ namespace Modules\Auth\Providers;
 
 use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
 use Modules\Auth\Events\EmailVerificationRequested;
+use Modules\Auth\Events\ForgotPasswordEvent;
+use Modules\Auth\Events\PasswordChangedEvent;
 use Modules\Auth\Listeners\SendEmailVerificationListener;
+use Modules\Auth\Listeners\SendPasswordChangedListener;
+use Modules\Auth\Listeners\SendPasswordResetListener;
 
 class EventServiceProvider extends ServiceProvider
 {
@@ -20,6 +24,12 @@ class EventServiceProvider extends ServiceProvider
     protected $listen = [
         EmailVerificationRequested::class => [
             SendEmailVerificationListener::class,
+        ],
+        ForgotPasswordEvent::class => [
+            SendPasswordResetListener::class,
+        ],
+        PasswordChangedEvent::class => [
+            SendPasswordChangedListener::class,
         ],
     ];
 
