@@ -14,10 +14,12 @@ use Modules\Auth\Http\Controllers\UpdateBusinessController;
 use Modules\Auth\Http\Controllers\UpdatePasswordController;
 
 // Public Auth (rate-limited)
+Route::post('/auth/forgot-password', [PasswordResetController::class, 'forgot'])
+    ->middleware('throttle:password-reset');
+
 Route::middleware('throttle:15,1')->group(function (): void {
     Route::post('/auth/register', RegisterController::class);
     Route::post('/auth/login', LoginController::class);
-    Route::post('/auth/forgot-password', [PasswordResetController::class, 'forgot']);
     Route::post('/auth/reset-password', [PasswordResetController::class, 'reset']);
     Route::get('/auth/email/status', [EmailVerificationController::class, 'status']);
     Route::post('/auth/email/verify', [EmailVerificationController::class, 'verify']);
@@ -32,7 +34,8 @@ Route::middleware('throttle:15,1')->group(function (): void {
 Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/auth/me', MeController::class);
     Route::put('/auth/account', UpdateAccountController::class);
-    Route::put('/auth/password', UpdatePasswordController::class);
+    Route::put('/auth/password', UpdatePasswordController::class)
+        ->middleware('throttle:password-change');
     Route::get('/auth/sessions', [SessionController::class, 'index']);
     Route::get('/auth/login-attempts', [SessionController::class, 'loginAttempts']);
     Route::delete('/auth/sessions/{tokenId}', [SessionController::class, 'destroy']);

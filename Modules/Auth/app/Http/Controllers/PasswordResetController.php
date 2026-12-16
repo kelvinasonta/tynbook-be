@@ -4,7 +4,11 @@ namespace Modules\Auth\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
+use Modules\Auth\Http\Requests\ForgotPasswordRequest;
+use Modules\Auth\Http\Requests\ResetPasswordRequest;
+use Modules\Auth\Data\ForgotPasswordData;
+use Modules\Auth\Data\ResetPasswordData;
+use Modules\Shared\Data\RequestContextData;
 use Modules\Auth\Services\PasswordResetService;
 
 class PasswordResetController extends Controller
@@ -13,32 +17,29 @@ class PasswordResetController extends Controller
         private readonly PasswordResetService $passwordResets,
     ) {}
 
-    public function forgot(Request $request): JsonResponse
+    public function forgot(ForgotPasswordRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'email' => ['required', 'email', 'max:255'],
-        ]);
+        $data = ForgotPasswordData::fromRequest($request->validated());
 
-        $this->passwordResets->sendResetLink((string) $validated['email']);
+        $this->passwordResets->sendResetLink((string) $data->email, $request->ip(), $request->userAgent());
 
         return response()->json([
             'message' => 'If an account exists for that email, we have sent a password reset link.',
         ]);
     }
 
-    public function reset(Request $request): JsonResponse
+    public function reset(ResetPasswordRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'email' => ['required', 'email', 'max:255'],
-            'token' => ['required', 'string', 'min:16', 'max:255'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
-        ]);
+
+        $data = ResetPasswordData::fromRequest($request->validated());
+
+        $context = RequestContextData::fromRequest($request);
 
         $this->passwordResets->resetPassword(
-            (string) $validated['email'],
-            (string) $validated['token'],
-            (string) $validated['password'],
-            $request->ip(),
+            $data->email,
+            $data->token,
+            $data->newpassword,
+            $context
         );
 
         return response()->json([

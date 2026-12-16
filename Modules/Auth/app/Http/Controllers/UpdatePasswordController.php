@@ -8,13 +8,20 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
-use Modules\Notifications\Mail\PasswordChangedMail;
+use Modules\Auth\Events\PasswordChangedEvent;
+use Modules\Auth\Exceptions\SameAsOldPasswordException;
+use Modules\Auth\Models\User;
+use Modules\Shared\Services\AuditLogger;
 use Throwable;
 
 class UpdatePasswordController extends Controller
 {
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+    ) {}
+
     public function __invoke(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -25,7 +32,15 @@ class UpdatePasswordController extends Controller
         ]);
 
         if ($user->password && ! Hash::check((string) ($data['current_password'] ?? ''), $user->password)) {
+            $this->logPasswordChange($user, 'failed', $request, 'invalid_current_password');
+
             return response()->json(['message' => 'Current password is incorrect.'], 422);
+        }
+
+        if ($user->password && Hash::check((string) $data['password'], (string) $user->password)) {
+            $this->logPasswordChange($user, 'failed', $request, 'same_as_old_password');
+
+            throw new SameAsOldPasswordException(field: 'password');
         }
 
         $user->update(['password' => Hash::make($data['password'])]);
@@ -46,21 +61,44 @@ class UpdatePasswordController extends Controller
             }
         }
 
+        $this->logPasswordChange($user, 'succeeded', $request);
+
         try {
             $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:5173'), '/');
-            Mail::to($user->email)->queue(new PasswordChangedMail(
+            PasswordChangedEvent::dispatch(
                 $user,
                 now()->utc()->format('M j, Y \a\t H:i \U\T\C'),
                 (string) ($request->ip() ?? 'unknown'),
                 $frontendBase.'/forgot-password',
-            ));
+            );
         } catch (Throwable $e) {
-            Log::warning('Password change confirmation email failed', [
+            Log::warning('Password change confirmation event dispatch failed', [
                 'user_id' => $user->id,
                 'error' => $e->getMessage(),
             ]);
         }
 
         return response()->json(['message' => 'Password updated successfully.']);
+    }
+
+    private function logPasswordChange(User $user, string $outcome, Request $request, ?string $reason = null): void
+    {
+        $action = "auth.password_change.{$outcome}";
+        $metadata = array_filter([
+            'outcome' => $outcome,
+            'successful' => $outcome === 'succeeded',
+            'failure_reason' => $reason,
+            'user_agent' => $request->userAgent() ? Str::limit((string) $request->userAgent(), 512, '') : null,
+        ], static fn (mixed $value): bool => $value !== null);
+
+        try {
+            $this->auditLogger->log(null, $user, $action, $user, $metadata, $request->ip());
+        } catch (Throwable $e) {
+            Log::warning('Failed to persist password change audit log', [
+                'action' => $action,
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 }

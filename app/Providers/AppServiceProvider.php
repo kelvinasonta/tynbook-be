@@ -2,10 +2,14 @@
 
 namespace App\Providers;
 
-use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Modules\Shared\Services\RateLimitService;
+use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -22,6 +26,19 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        RateLimiter::for('password-reset', fn (Request $request): array => app(RateLimitService::class)->forIpAndEmail(
+            $request,
+            ipMax: 10,
+            emailMax: 3,
+            decayMinutes: 15,
+            prefix: 'password_reset',
+        ));
+
+        RateLimiter::for('password-change', fn (Request $request): array => [
+            Limit::perMinutes(15, 5)->by('password_change:user:' . ($request->user()?->id ?? 'guest')),
+            Limit::perMinutes(15, 10)->by('password_change:ip:' . $request->ip()),
+        ]);
+
         Event::listen(CommandStarting::class, function (CommandStarting $event): void {
             if (app()->isProduction()) {
                 return;
