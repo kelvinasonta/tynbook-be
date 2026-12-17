@@ -117,6 +117,8 @@ class ChaserService
         $rules = $rulesQuery->get();
 
         foreach ($rules as $rule) {
+            $orgTz = $rule->business?->timezone ?: 'Africa/Lagos';
+            $today = now($orgTz)->startOfDay();
             $eventType = trim((string) ($rule->event_type ?? '')) !== ''
                 ? (string) $rule->event_type
                 : ($rule->trigger_days_offset > 0 ? 'overdue_notice' : 'payment_reminder');
@@ -255,6 +257,8 @@ class ChaserService
             ->get();
 
         foreach ($rules as $rule) {
+            $orgTz = $rule->business?->timezone ?: 'Africa/Lagos';
+            $today = now($orgTz)->startOfDay();
             $eventType = trim((string) ($rule->event_type ?? '')) !== ''
                 ? (string) $rule->event_type
                 : ($rule->trigger_days_offset > 0 ? 'overdue_notice' : 'payment_reminder');

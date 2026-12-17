@@ -4,10 +4,13 @@ namespace Modules\Payments\Services;
 
 use Illuminate\Support\Facades\Http;
 use Modules\Payments\Contracts\PaymentGatewayInterface;
+use Modules\Shared\Support\SecurityHelpers;
 use RuntimeException;
+use Throwable;
 
 class BachsService implements PaymentGatewayInterface
 {
+    private const WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
     public function key(): string
     {
         return 'bachs';
@@ -53,7 +56,7 @@ class BachsService implements PaymentGatewayInterface
 
     public function initializeCheckout(array $params): array
     {
-        $secret = trim((string) config('services.bachs.secret_key'));
+        $secret = trim((string) ($params['secret_key'] ?? config('services.bachs.secret_key')));
         if ($secret === '') {
             throw new RuntimeException('Bachs secret key is not configured.');
         }
@@ -86,13 +89,26 @@ class BachsService implements PaymentGatewayInterface
             ];
         }
 
-        $response = Http::withToken($secret)
-            ->acceptJson()
-            ->timeout(20)
-            ->post($this->baseUrl($secret).'/v1/checkout-sessions', $payload);
+        $secrets = [$secret, (string) config('services.bachs.secret_key')];
+
+        try {
+            $response = Http::withToken($secret)
+                ->acceptJson()
+                ->timeout(20)
+                ->post($this->baseUrl($secret).'/v1/checkout-sessions', $payload);
+        } catch (Throwable $e) {
+            throw new RuntimeException(
+                SecurityHelpers::redactSecrets($e->getMessage(), $secrets),
+                0,
+                $e
+            );
+        }
 
         if ($response->failed()) {
-            $msg = (string) ($response->json('message') ?? $response->json('error.message') ?? 'Bachs checkout initialization failed.');
+            $msg = SecurityHelpers::redactSecrets(
+                (string) ($response->json('message') ?? $response->json('error.message') ?? 'Bachs checkout initialization failed.'),
+                $secrets
+            );
             throw new RuntimeException($msg);
         }
 
@@ -109,21 +125,34 @@ class BachsService implements PaymentGatewayInterface
         ];
     }
 
-    public function verifyTransaction(string $reference, ?string $providerReference = null): array
+    public function verifyTransaction(string $reference, ?string $providerReference = null, ?string $secretKey = null): array
     {
-        $secret = trim((string) config('services.bachs.secret_key'));
+        $secret = trim((string) ($secretKey ?? config('services.bachs.secret_key')));
         if ($secret === '') {
             throw new RuntimeException('Bachs secret key is not configured.');
         }
 
         $lookup = $providerReference ?: $reference;
-        $response = Http::withToken($secret)
-            ->acceptJson()
-            ->timeout(20)
-            ->get($this->baseUrl($secret).'/v1/checkout-sessions/'.urlencode($lookup));
+        $secrets = [$secret, (string) config('services.bachs.secret_key')];
+
+        try {
+            $response = Http::withToken($secret)
+                ->acceptJson()
+                ->timeout(20)
+                ->get($this->baseUrl($secret).'/v1/checkout-sessions/'.urlencode($lookup));
+        } catch (Throwable $e) {
+            throw new RuntimeException(
+                SecurityHelpers::redactSecrets($e->getMessage(), $secrets),
+                0,
+                $e
+            );
+        }
 
         if ($response->failed()) {
-            $msg = (string) ($response->json('message') ?? $response->json('error.message') ?? 'Unable to verify Bachs payment.');
+            $msg = SecurityHelpers::redactSecrets(
+                (string) ($response->json('message') ?? $response->json('error.message') ?? 'Unable to verify Bachs payment.'),
+                $secrets
+            );
             throw new RuntimeException($msg);
         }
 
@@ -169,10 +198,13 @@ class BachsService implements PaymentGatewayInterface
             }
             $timestamp = $parts['t'] ?? '';
             $provided = $parts['v1'] ?? '';
-            if ($provided === '') {
+            if ($provided === '' || $timestamp === '' || ! ctype_digit($timestamp)) {
                 return false;
             }
-            $signedPayload = $timestamp !== '' ? "{$timestamp}.{$rawPayload}" : $rawPayload;
+            if (abs(time() - (int) $timestamp) > self::WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS) {
+                return false;
+            }
+            $signedPayload = "{$timestamp}.{$rawPayload}";
             $expected = hash_hmac('sha256', $signedPayload, $secret);
 
             return hash_equals($expected, $provided);
