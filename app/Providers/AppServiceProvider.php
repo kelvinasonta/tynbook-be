@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 use Modules\Shared\Services\RateLimitService;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 
@@ -26,6 +27,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Password::defaults(function (): Password {
+            $rule = Password::min(8)->letters()->numbers();
+
+            return app()->isProduction() ? $rule->uncompromised() : $rule;
+        });
+
         RateLimiter::for('password-reset', fn (Request $request): array => app(RateLimitService::class)->forIpAndEmail(
             $request,
             ipMax: 10,
@@ -38,6 +45,17 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinutes(15, 5)->by('password_change:user:' . ($request->user()?->id ?? 'guest')),
             Limit::perMinutes(15, 10)->by('password_change:ip:' . $request->ip()),
         ]);
+
+        RateLimiter::for('auth-register', fn (Request $request): Limit => Limit::perMinutes(15, 5)
+            ->by('auth_register:ip:' . $request->ip()));
+
+        RateLimiter::for('auth-email-resend', fn (Request $request): array => app(RateLimitService::class)->forIpAndEmail(
+            $request,
+            ipMax: 10,
+            emailMax: 3,
+            decayMinutes: 15,
+            prefix: 'email_resend',
+        ));
 
         Event::listen(CommandStarting::class, function (CommandStarting $event): void {
             if (app()->isProduction()) {

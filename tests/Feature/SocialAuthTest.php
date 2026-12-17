@@ -14,6 +14,13 @@ class SocialAuthTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['features.auth_social' => true]);
+    }
+
     public function test_providers_endpoint_reflects_oauth_configuration(): void
     {
         config([

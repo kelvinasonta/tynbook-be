@@ -115,7 +115,7 @@ class AdminCompanyController extends Controller
                 $owner = User::findOrFail((int) $validated['owner_id']);
             } else {
                 $ownerEmail = strtolower(trim((string) $validated['owner_email']));
-                $owner = User::whereRaw('LOWER(email) = ?', [$ownerEmail])->first();
+                $owner = User::where('email', $ownerEmail)->first();
 
                 if (! $owner) {
                     $owner = User::create([

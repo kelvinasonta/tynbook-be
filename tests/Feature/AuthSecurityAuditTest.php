@@ -150,7 +150,7 @@ class AuthSecurityAuditTest extends TestCase
                 'token' => str_repeat('a', 64),
                 'password' => 'newsecret123',
                 'password_confirmation' => 'newsecret123',
-            ])->assertStatus(422);
+            ])->assertStatus($i === 4 ? 429 : 422);
         }
 
         // Token record must now be deleted (burned)

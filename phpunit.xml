@@ -30,6 +30,7 @@
         <env name="FILESYSTEM_PUBLIC_DISK" value="public" force="true"/>
         <env name="FILESYSTEM_PRIVATE_DISK" value="local" force="true"/>
         <env name="MAIL_MAILER" value="array" force="true"/>
+        <env name="PAYMENT_PROVIDER" value="paystack" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array" force="true"/>
         <env name="PULSE_ENABLED" value="false" force="true"/>
