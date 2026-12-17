@@ -2,14 +2,13 @@
 
 namespace Modules\Documents\Http\Controllers;
 
-use Modules\Documents\Actions\DeleteCompanyDocumentAction;
-use Modules\Documents\Actions\UploadCompanyDocumentAction;
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
-use Modules\Documents\Http\Requests\StoreDocumentVaultRequest;
-use Modules\Documents\Services\DocumentVaultService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Documents\Data\StoreDocumentVaultData;
+use Modules\Documents\Http\Requests\StoreDocumentVaultRequest;
+use Modules\Documents\Services\DocumentVaultService;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DocumentVaultController extends Controller
@@ -40,13 +39,18 @@ class DocumentVaultController extends Controller
         );
     }
 
-    public function store(StoreDocumentVaultRequest $request, UploadCompanyDocumentAction $action): JsonResponse
+    public function store(StoreDocumentVaultRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'documents');
         $this->authorizePermission($request, $business, 'documents.create');
 
-        $document = $action->execute($business, $request->user(), $request->validated(), $request->ip());
+        $document = $this->vaultService->upload(
+            $business,
+            $request->user(),
+            StoreDocumentVaultData::fromRequest($request->validated()),
+            $request->ip()
+        );
 
         return response()->json(['document' => $document], 201);
     }
@@ -60,16 +64,13 @@ class DocumentVaultController extends Controller
         return $this->vaultService->downloadResponse($business, $documentId);
     }
 
-    public function destroy(
-        Request $request,
-        int $documentId,
-        DeleteCompanyDocumentAction $action,
-    ): JsonResponse {
+    public function destroy(Request $request, int $documentId): JsonResponse
+    {
         $business = $this->business($request);
         $this->authorizeModule($business, 'documents');
         $this->authorizePermission($request, $business, 'documents.delete');
 
-        $action->execute($business, $documentId, $request->user(), $request->ip());
+        $this->vaultService->delete($business, $documentId, $request->user(), $request->ip());
 
         return response()->json(['message' => 'Document deleted.']);
     }

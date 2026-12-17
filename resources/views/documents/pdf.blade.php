@@ -17,6 +17,7 @@
   $docNumber = $mode === 'receipt' && $payment
     ? ($receiptObj?->receipt_number ?? 'RCT-' . str_pad((string) $payment->id, 5, '0', STR_PAD_LEFT))
     : ($invoice?->invoice_number ?? 'DOC-0001');
+  $docCurrency = $invoice?->currency ?: ($payment?->invoice?->currency ?: ($business->currency ?? 'NGN'));
   $isDarkHeader = in_array($style, ['modern', 'professional'], true);
 @endphp
 <!DOCTYPE html>
@@ -233,10 +234,10 @@
     <div style="margin-top: 18px; border: 1.5px solid #CDEFD2; background: #F1FBEF; border-radius: 10px; padding: 18px; text-align: center;">
       <div style="font-size: 10px; font-weight: 700; color: #1E7E45;">CONFIRMED AMOUNT RECEIVED</div>
       <div style="font-size: 22px; font-weight: 700; color: #1B212D; margin-top: 4px;">
-        {{ Money::formatNaira($payment->amount_kobo) }}
+        {{ Money::formatCurrency($payment->amount_kobo, $docCurrency) }}
       </div>
       <div style="font-size: 10px; color: #1E7E45; margin-top: 4px;">
-        {{ $rOutstanding === 0 ? 'Invoice Settled in Full — Thank You!' : 'Partial Payment Applied — Remaining Balance: ' . Money::formatNaira($rOutstanding) }}
+        {{ $rOutstanding === 0 ? 'Invoice Settled in Full — Thank You!' : 'Partial Payment Applied — Remaining Balance: ' . Money::formatCurrency($rOutstanding, $docCurrency) }}
       </div>
     </div>
 
@@ -244,19 +245,19 @@
       <table class="totals-box" style="margin-top: 14px;">
         <tr>
           <td class="muted">Invoice Total ({{ $rInvoice->invoice_number }})</td>
-          <td class="text-right">{{ Money::formatNaira($rInvTotal) }}</td>
+          <td class="text-right">{{ Money::formatCurrency($rInvTotal, $docCurrency) }}</td>
         </tr>
         <tr>
           <td class="muted">This Payment</td>
-          <td class="text-right bold">{{ Money::formatNaira($payment->amount_kobo) }}</td>
+          <td class="text-right bold">{{ Money::formatCurrency($payment->amount_kobo, $docCurrency) }}</td>
         </tr>
         <tr>
           <td style="color: #1E7E45;">Cumulative Paid to Date</td>
-          <td class="text-right" style="color: #1E7E45;">{{ Money::formatNaira($rInvPaidToDate) }}</td>
+          <td class="text-right" style="color: #1E7E45;">{{ Money::formatCurrency($rInvPaidToDate, $docCurrency) }}</td>
         </tr>
         <tr class="totals-final">
           <td>Outstanding Balance</td>
-          <td class="text-right">{{ Money::formatNaira($rOutstanding) }}</td>
+          <td class="text-right">{{ Money::formatCurrency($rOutstanding, $docCurrency) }}</td>
         </tr>
       </table>
     @endif
@@ -319,13 +320,13 @@
                   {{ ($item->tax_treatment ?? 'taxable') !== 'taxable' ? ' · ' : '' }}HSN/SAC: {{ $item->hsn_sac_code }}
                 @endif
                 @if(($item->discount_kobo ?? 0) > 0)
-                  {{ (($item->tax_treatment ?? 'taxable') !== 'taxable' || ! empty($item->hsn_sac_code)) ? ' · ' : '' }}Line discount: -{{ Money::formatNaira($item->discount_kobo) }}
+                  {{ (($item->tax_treatment ?? 'taxable') !== 'taxable' || ! empty($item->hsn_sac_code)) ? ' · ' : '' }}Line discount: -{{ Money::formatCurrency($item->discount_kobo, $docCurrency) }}
                 @endif
               </div>
             </td>
             <td class="text-right">{{ $item->quantity }}</td>
-            <td class="text-right">{{ Money::formatNaira($item->unit_price_kobo) }}</td>
-            <td class="text-right bold">{{ Money::formatNaira($item->line_total_kobo) }}</td>
+            <td class="text-right">{{ Money::formatCurrency($item->unit_price_kobo, $docCurrency) }}</td>
+            <td class="text-right bold">{{ Money::formatCurrency($item->line_total_kobo, $docCurrency) }}</td>
           </tr>
         @endforeach
       </tbody>
@@ -334,38 +335,38 @@
     <table class="totals-box">
       <tr>
         <td class="muted">Subtotal</td>
-        <td class="text-right">{{ Money::formatNaira($invoice->subtotal_kobo) }}</td>
+        <td class="text-right">{{ Money::formatCurrency($invoice->subtotal_kobo, $docCurrency) }}</td>
       </tr>
       @if(($invoice->discount_kobo ?? 0) > 0)
         <tr>
           <td class="muted">
             Discount{{ $invoice->discount_type === 'percent' && $invoice->discount_value ? ' (' . rtrim(rtrim(number_format((float) $invoice->discount_value, 2), '0'), '.') . '%)' : '' }}
           </td>
-          <td class="text-right">-{{ Money::formatNaira($invoice->discount_kobo) }}</td>
+          <td class="text-right">-{{ Money::formatCurrency($invoice->discount_kobo, $docCurrency) }}</td>
         </tr>
       @endif
       @if(($invoice->non_taxable_subtotal_kobo ?? 0) > 0 || ($invoice->discount_kobo ?? 0) > 0)
         <tr>
           <td class="muted">Taxable Amount</td>
-          <td class="text-right">{{ Money::formatNaira($invoice->taxable_subtotal_kobo ?? 0) }}</td>
+          <td class="text-right">{{ Money::formatCurrency($invoice->taxable_subtotal_kobo ?? 0, $docCurrency) }}</td>
         </tr>
       @endif
       @if(($invoice->non_taxable_subtotal_kobo ?? 0) > 0)
         <tr>
           <td class="muted">Non-Taxable / Exempt Amount</td>
-          <td class="text-right">{{ Money::formatNaira($invoice->non_taxable_subtotal_kobo) }}</td>
+          <td class="text-right">{{ Money::formatCurrency($invoice->non_taxable_subtotal_kobo, $docCurrency) }}</td>
         </tr>
       @endif
       @if($template->show_tax_breakdown && $invoice->vat_kobo > 0)
         <tr>
           <td class="muted">VAT ({{ $invoice->vat_rate }}%)</td>
-          <td class="text-right">+{{ Money::formatNaira($invoice->vat_kobo) }}</td>
+          <td class="text-right">+{{ Money::formatCurrency($invoice->vat_kobo, $docCurrency) }}</td>
         </tr>
       @endif
       @if($template->show_tax_breakdown && $invoice->wht_kobo > 0)
         <tr>
           <td class="muted">WHT ({{ $invoice->wht_rate }}%{{ $invoice->wht_category ? ' · ' . $invoice->wht_category : '' }})</td>
-          <td class="text-right">-{{ Money::formatNaira($invoice->wht_kobo) }}</td>
+          <td class="text-right">-{{ Money::formatCurrency($invoice->wht_kobo, $docCurrency) }}</td>
         </tr>
       @endif
       @php
@@ -400,7 +401,7 @@
         $lateFeeGraceDays = (int) ($invoice->late_fee_grace_days ?? 0);
         $lateFeeMaxKobo = $invoice->late_fee_max_kobo !== null ? (int) $invoice->late_fee_max_kobo : null;
         $lateFeeLabel = $lateFeeType === 'fixed'
-            ? ($lateFeeFixedKobo > 0 ? Money::formatNaira($lateFeeFixedKobo) : '')
+            ? ($lateFeeFixedKobo > 0 ? Money::formatCurrency($lateFeeFixedKobo, $docCurrency) : '')
             : ($lateFeeValue > 0 ? rtrim(rtrim(number_format($lateFeeValue, 2), '0'), '.') . '%' : '');
         $showLateFeeNote = ! $isQuoteLike
             && $lateFeeAppliedKobo === 0
@@ -411,35 +412,35 @@
 
       <tr>
         <td class="bold">Net Payable</td>
-        <td class="text-right bold">{{ Money::formatNaira($invoice->net_payable_kobo) }}</td>
+        <td class="text-right bold">{{ Money::formatCurrency($invoice->net_payable_kobo, $docCurrency) }}</td>
       </tr>
       @if($earlyDiscountAppliedKobo > 0)
         <tr>
           <td style="color: #1E7E45;">Early Payment Discount Applied</td>
-          <td class="text-right" style="color: #1E7E45;">-{{ Money::formatNaira($earlyDiscountAppliedKobo) }}</td>
+          <td class="text-right" style="color: #1E7E45;">-{{ Money::formatCurrency($earlyDiscountAppliedKobo, $docCurrency) }}</td>
         </tr>
       @endif
       @if($lateFeeAppliedKobo > 0)
         <tr>
           <td style="color: #B91C1C;">Overdue Late Fee</td>
-          <td class="text-right" style="color: #B91C1C;">+{{ Money::formatNaira($lateFeeAppliedKobo) }}</td>
+          <td class="text-right" style="color: #B91C1C;">+{{ Money::formatCurrency($lateFeeAppliedKobo, $docCurrency) }}</td>
         </tr>
       @endif
       @if($earlyDiscountAppliedKobo > 0 || $lateFeeAppliedKobo > 0)
         <tr>
           <td class="bold">Effective Payable</td>
-          <td class="text-right bold">{{ Money::formatNaira($effectivePayableKobo) }}</td>
+          <td class="text-right bold">{{ Money::formatCurrency($effectivePayableKobo, $docCurrency) }}</td>
         </tr>
       @endif
       @if($invoice->paid_kobo > 0)
         <tr>
           <td style="color: #1E7E45;">Paid to Date</td>
-          <td class="text-right" style="color: #1E7E45;">-{{ Money::formatNaira($invoice->paid_kobo) }}</td>
+          <td class="text-right" style="color: #1E7E45;">-{{ Money::formatCurrency($invoice->paid_kobo, $docCurrency) }}</td>
         </tr>
       @endif
       <tr class="totals-final">
         <td>{{ $isQuoteLike ? 'Quoted Total' : 'Balance Due' }}</td>
-        <td class="text-right">{{ Money::formatNaira($balanceDueKobo) }}</td>
+        <td class="text-right">{{ Money::formatCurrency($balanceDueKobo, $docCurrency) }}</td>
       </tr>
       @if($isPaidInFull)
         <tr>
@@ -456,12 +457,12 @@
       <div class="instructions-box" style="margin-top: 12px;">
         @if($showEarlyDiscountNote)
           <div style="color: #1E7E45;">
-            Pay by <strong>{{ $earlyDiscountDeadlineStr ?? 'discount deadline' }}</strong> for {{ rtrim(rtrim(number_format($earlyDiscountRate, 2), '0'), '.') }}% early payment discount (Save {{ Money::formatNaira($earlyDiscountPotentialKobo) }}, Pay {{ Money::formatNaira($earlyDiscountPayKobo) }}).
+            Pay by <strong>{{ $earlyDiscountDeadlineStr ?? 'discount deadline' }}</strong> for {{ rtrim(rtrim(number_format($earlyDiscountRate, 2), '0'), '.') }}% early payment discount (Save {{ Money::formatCurrency($earlyDiscountPotentialKobo, $docCurrency) }}, Pay {{ Money::formatCurrency($earlyDiscountPayKobo, $docCurrency) }}).
           </div>
         @endif
         @if($showLateFeeNote)
           <div class="muted" style="{{ $showEarlyDiscountNote ? 'margin-top: 3px;' : '' }}">
-            Late fee of {{ $lateFeeLabel }} applies after {{ $lateFeeGraceDays }} grace {{ $lateFeeGraceDays === 1 ? 'day' : 'days' }}{{ ($lateFeeMaxKobo !== null && $lateFeeMaxKobo > 0) ? ' (capped at ' . Money::formatNaira($lateFeeMaxKobo) . ')' : '' }}.
+            Late fee of {{ $lateFeeLabel }} applies after {{ $lateFeeGraceDays }} grace {{ $lateFeeGraceDays === 1 ? 'day' : 'days' }}{{ ($lateFeeMaxKobo !== null && $lateFeeMaxKobo > 0) ? ' (capped at ' . Money::formatCurrency($lateFeeMaxKobo, $docCurrency) . ')' : '' }}.
           </div>
         @endif
       </div>

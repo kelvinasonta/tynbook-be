@@ -2,11 +2,12 @@
 
 namespace Modules\Documents\Actions;
 
-use Modules\Workspace\Models\Business;
-use Modules\Invoicing\Models\DocumentTemplate;
 use Modules\Auth\Models\User;
-use Modules\Shared\Services\AuditLogger;
+use Modules\Documents\Data\DocumentTemplateData;
 use Modules\Documents\Services\DocumentTemplateService;
+use Modules\Invoicing\Models\DocumentTemplate;
+use Modules\Shared\Services\AuditLogger;
+use Modules\Workspace\Models\Business;
 
 class UpdateDocumentTemplateAction
 {
@@ -15,21 +16,15 @@ class UpdateDocumentTemplateAction
         private readonly AuditLogger $audit,
     ) {}
 
-    /**
-     * @param  array<string, mixed>  $validated
-     */
     public function execute(
         Business $business,
         DocumentTemplate $template,
         User $actor,
-        array $validated,
+        DocumentTemplateData $data,
         ?string $ipAddress = null,
     ): DocumentTemplate {
-        $setDefault = (bool) ($validated['is_default'] ?? false);
-        unset($validated['is_default']);
-
-        $template->update($validated);
-        $fresh = $setDefault ? $this->templates->setDefault($template->fresh()) : $template->fresh();
+        $template->update($data->attributes);
+        $fresh = $data->isDefault ? $this->templates->setDefault($template->fresh()) : $template->fresh();
 
         $this->audit->log($business, $actor, 'template.updated', $fresh, [
             'name' => $fresh->name,

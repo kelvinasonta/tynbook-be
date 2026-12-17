@@ -2,15 +2,29 @@
 
 namespace Modules\Documents\Services;
 
-use Modules\Workspace\Models\Business;
+use Modules\Auth\Models\User;
+use Modules\Documents\Actions\CreateDocumentTemplateAction;
+use Modules\Documents\Actions\DeleteDocumentTemplateAction;
+use Modules\Documents\Actions\DuplicateDocumentTemplateAction;
+use Modules\Documents\Actions\ListDocumentTemplatesAction;
+use Modules\Documents\Actions\SetDefaultDocumentTemplateAction;
+use Modules\Documents\Actions\UpdateDocumentTemplateAction;
+use Modules\Documents\Data\DocumentTemplateData;
+use Modules\Documents\Data\PreviewDocumentTemplateData;
 use Modules\Invoicing\Models\DocumentTemplate;
-use Modules\Invoicing\Models\Invoice;
-use Modules\Documents\Services\DocumentTemplateService;
+use Modules\Shared\Support\SecurityHelpers;
+use Modules\Workspace\Models\Business;
 
 class DocumentTemplateManagementService
 {
     public function __construct(
         private readonly DocumentTemplateService $templates,
+        private readonly ListDocumentTemplatesAction $listAction,
+        private readonly CreateDocumentTemplateAction $createAction,
+        private readonly UpdateDocumentTemplateAction $updateAction,
+        private readonly DuplicateDocumentTemplateAction $duplicateAction,
+        private readonly SetDefaultDocumentTemplateAction $setDefaultAction,
+        private readonly DeleteDocumentTemplateAction $deleteAction,
     ) {}
 
     /**
@@ -18,21 +32,42 @@ class DocumentTemplateManagementService
      */
     public function listForBusiness(Business $business, ?string $type = null): array
     {
-        $this->templates->ensureDefaultTemplates($business);
-
-        $templates = $business->documentTemplates()
-            ->when($type && in_array($type, DocumentTemplate::TYPES, true), fn ($q) => $q->where('type', $type))
-            ->orderBy('type')
-            ->orderByDesc('is_default')
-            ->orderBy('id')
-            ->get();
-
         return [
-            'templates' => $templates,
+            'templates' => $this->listAction->execute($business, $type),
             'types' => DocumentTemplateService::typeMetadata(),
             'styles' => DocumentTemplateService::styleMetadata(),
             'variables' => DocumentTemplateService::variableCatalog(),
         ];
+    }
+
+    public function create(Business $business, User $actor, DocumentTemplateData $data, ?string $ipAddress = null): DocumentTemplate
+    {
+        return $this->createAction->execute($business, $actor, $data, $ipAddress);
+    }
+
+    public function update(
+        Business $business,
+        DocumentTemplate $template,
+        User $actor,
+        DocumentTemplateData $data,
+        ?string $ipAddress = null,
+    ): DocumentTemplate {
+        return $this->updateAction->execute($business, $template, $actor, $data, $ipAddress);
+    }
+
+    public function duplicate(Business $business, DocumentTemplate $template, User $actor, ?string $ipAddress = null): DocumentTemplate
+    {
+        return $this->duplicateAction->execute($business, $template, $actor, $ipAddress);
+    }
+
+    public function setDefault(Business $business, DocumentTemplate $template, User $actor, ?string $ipAddress = null): DocumentTemplate
+    {
+        return $this->setDefaultAction->execute($business, $template, $actor, $ipAddress);
+    }
+
+    public function delete(Business $business, DocumentTemplate $template, User $actor, ?string $ipAddress = null): void
+    {
+        $this->deleteAction->execute($business, $template, $actor, $ipAddress);
     }
 
     /**
@@ -41,15 +76,17 @@ class DocumentTemplateManagementService
     public function preview(
         Business $business,
         DocumentTemplate $template,
-        ?Invoice $invoice,
-        ?string $emailSubject,
-        ?string $bodyTemplate,
+        PreviewDocumentTemplateData $data,
     ): array {
-        $frontendUrl = (string) config('app.frontend_url', 'http://localhost:5173');
+        $invoice = $data->invoice_id !== null
+            ? $this->listAction->findInvoiceForPreview($business, $data->invoice_id)
+            : null;
+
+        $frontendUrl = SecurityHelpers::resolveTrustedFrontendUrl();
         $vars = $this->templates->resolveVariables($business, $invoice, null, $frontendUrl);
 
-        $subject = $emailSubject ?? $template->email_subject ?? '';
-        $body = $bodyTemplate ?? $template->body_template ?? '';
+        $subject = $data->email_subject ?? $template->email_subject ?? '';
+        $body = $data->body_template ?? $template->body_template ?? '';
 
         return [
             'rendered_subject' => $this->templates->renderPlainText((string) $subject, $vars),

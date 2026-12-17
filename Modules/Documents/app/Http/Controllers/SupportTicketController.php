@@ -2,16 +2,16 @@
 
 namespace Modules\Documents\Http\Controllers;
 
-use Modules\Documents\Actions\CreateSupportTicketAction;
-use Modules\Documents\Actions\ReplySupportTicketAction;
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
-use Modules\Documents\Http\Requests\ReplySupportTicketRequest;
-use Modules\Documents\Http\Requests\StoreSupportTicketRequest;
-use Modules\Workspace\Models\SupportTicket;
-use Modules\Documents\Services\SupportTicketService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Documents\Data\ReplySupportTicketData;
+use Modules\Documents\Data\StoreSupportTicketData;
+use Modules\Documents\Http\Requests\ReplySupportTicketRequest;
+use Modules\Documents\Http\Requests\StoreSupportTicketRequest;
+use Modules\Documents\Services\SupportTicketService;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
+use Modules\Workspace\Models\SupportTicket;
 
 class SupportTicketController extends Controller
 {
@@ -40,12 +40,17 @@ class SupportTicketController extends Controller
         ]);
     }
 
-    public function store(StoreSupportTicketRequest $request, CreateSupportTicketAction $action): JsonResponse
+    public function store(StoreSupportTicketRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->roleInBusiness($request, $business);
 
-        $ticket = $action->execute($business, $request->user(), $request->validated(), $request->ip());
+        $ticket = $this->ticketService->create(
+            $business,
+            $request->user(),
+            StoreSupportTicketData::fromRequest($request->validated()),
+            $request->ip()
+        );
 
         return response()->json(['ticket' => $ticket], 201);
     }
@@ -62,18 +67,21 @@ class SupportTicketController extends Controller
         ]);
     }
 
-    public function reply(
-        ReplySupportTicketRequest $request,
-        SupportTicket $ticket,
-        ReplySupportTicketAction $action,
-    ): JsonResponse {
+    public function reply(ReplySupportTicketRequest $request, SupportTicket $ticket): JsonResponse
+    {
         $business = $this->business($request);
         $this->roleInBusiness($request, $business);
         abort_if($ticket->business_id === null, 404, 'Resource not found.');
         $this->assertBelongsToBusiness((int) $ticket->business_id, $business);
 
         return response()->json(
-            $action->execute($business, $ticket, $request->user(), $request->validated(), $request->ip()),
+            $this->ticketService->reply(
+                $business,
+                $ticket,
+                $request->user(),
+                ReplySupportTicketData::fromRequest($request->validated()),
+                $request->ip()
+            ),
             201
         );
     }

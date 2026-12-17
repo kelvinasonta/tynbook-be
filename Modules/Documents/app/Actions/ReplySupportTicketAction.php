@@ -2,38 +2,37 @@
 
 namespace Modules\Documents\Actions;
 
+use Illuminate\Support\Facades\DB;
+use Modules\Auth\Models\User;
+use Modules\Documents\Data\ReplySupportTicketData;
+use Modules\Shared\Services\AuditLogger;
 use Modules\Workspace\Models\Business;
 use Modules\Workspace\Models\SupportTicket;
 use Modules\Workspace\Models\SupportTicketReply;
-use Modules\Auth\Models\User;
-use Modules\Shared\Services\AuditLogger;
-use Modules\Documents\Services\SupportTicketService;
-use Illuminate\Support\Facades\DB;
 
 class ReplySupportTicketAction
 {
     public function __construct(
-        private readonly SupportTicketService $tickets,
+        private readonly QuerySupportTicketsAction $ticketQueries,
         private readonly AuditLogger $audit,
     ) {}
 
     /**
-     * @param  array<string, mixed>  $validated
      * @return array{reply: SupportTicketReply, ticket: SupportTicket}
      */
     public function execute(
         Business $business,
         SupportTicket $ticket,
         User $actor,
-        array $validated,
+        ReplySupportTicketData $data,
         ?string $ipAddress = null,
     ): array {
-        $reply = DB::transaction(function () use ($ticket, $actor, $validated): SupportTicketReply {
+        $reply = DB::transaction(function () use ($ticket, $actor, $data): SupportTicketReply {
             $reply = SupportTicketReply::create([
                 'support_ticket_id' => $ticket->id,
                 'user_id' => $actor->id,
                 'is_admin_reply' => false,
-                'message' => $validated['message'],
+                'message' => $data->message,
             ]);
 
             $updates = ['last_reply_at' => now()];
@@ -51,8 +50,8 @@ class ReplySupportTicketAction
         ], $ipAddress);
 
         return [
-            'reply' => $reply->load('user:id,name,email'),
-            'ticket' => $this->tickets->loadDetails($ticket->fresh()),
+            'reply' => $reply->load('user:id,uuid,name,email'),
+            'ticket' => $this->ticketQueries->loadDetails($ticket->fresh()),
         ];
     }
 }
