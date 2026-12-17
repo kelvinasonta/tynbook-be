@@ -4,6 +4,7 @@ namespace Modules\Payments\Services;
 
 use Illuminate\Support\Facades\Schema;
 use Modules\Payments\Contracts\PaymentGatewayInterface;
+use Modules\Shared\Support\SecurityHelpers;
 use Modules\Workspace\Models\PlatformSetting;
 use RuntimeException;
 
@@ -127,6 +128,15 @@ class PaymentGatewayManager
     public function flutterwave(): FlutterwaveService
     {
         return $this->flutterwave;
+    }
+
+    public function redactError(string $message): string
+    {
+        return SecurityHelpers::redactSecrets($message, [
+            (string) config('services.paystack.secret_key'),
+            (string) config('services.bachs.secret_key'),
+            (string) config('services.flutterwave.secret_key'),
+        ]);
     }
 
     private function paystackAdapter(): PaymentGatewayInterface

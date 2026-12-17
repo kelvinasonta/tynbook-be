@@ -444,7 +444,7 @@ class PaystackWebhookService
                 return response()->json(['message' => 'Invalid signature.'], 401);
             }
 
-            $secret = trim((string) ($invoice?->business?->paystack_secret_key ?: config('services.paystack.secret_key')));
+            $secret = trim((string) ($invoice?->business?->paystack_secret_key ?? ''));
 
             if ($secret === '' || ! hash_equals(hash_hmac('sha512', $request->getContent(), $secret), $signature)) {
                 return response()->json(['message' => 'Invalid signature.'], 401);

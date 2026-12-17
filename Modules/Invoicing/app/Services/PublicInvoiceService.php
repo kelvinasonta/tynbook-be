@@ -70,7 +70,7 @@ class PublicInvoiceService
                 'paid_at',
             ])
             ->with([
-                'business:id,uuid,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,vat_registered,einvoice_mode,updated_at',
+                'business:id,uuid,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,preferred_payment_gateway,paystack_public_key,paystack_secret_key,bachs_secret_key,vat_registered,einvoice_mode,updated_at',
                 'customer:id,name,company_name,tin,address',
                 'template',
                 'items',
@@ -91,8 +91,31 @@ class PublicInvoiceService
             $invoice->public_token,
         ]);
 
+        $biz = $invoice->business;
+        $preferredGateway = $biz?->preferred_payment_gateway ?: 'paystack';
+        $hasPaystack = ! empty($biz?->paystack_secret_key);
+        $hasBachs = ! empty($biz?->bachs_secret_key);
+        $activeTenantGateway = null;
+        if ($preferredGateway === 'bachs' && $hasBachs) {
+            $activeTenantGateway = 'bachs';
+        } elseif ($preferredGateway === 'paystack' && $hasPaystack) {
+            $activeTenantGateway = 'paystack';
+        } elseif ($hasBachs) {
+            $activeTenantGateway = 'bachs';
+        } elseif ($hasPaystack) {
+            $activeTenantGateway = 'paystack';
+        }
+
         return [
             'invoice' => $invoice,
+            'online_payment' => [
+                'enabled' => $activeTenantGateway !== null,
+                'provider' => $activeTenantGateway,
+                'available_providers' => array_values(array_filter([
+                    $hasPaystack ? 'paystack' : null,
+                    $hasBachs ? 'bachs' : null,
+                ])),
+            ],
             'authenticity' => [
                 'verified_record' => true,
                 'verification_url' => "{$frontendBase}/i/{$invoice->public_token}",
