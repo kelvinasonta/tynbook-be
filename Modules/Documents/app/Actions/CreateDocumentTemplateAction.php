@@ -2,11 +2,12 @@
 
 namespace Modules\Documents\Actions;
 
-use Modules\Workspace\Models\Business;
-use Modules\Invoicing\Models\DocumentTemplate;
 use Modules\Auth\Models\User;
-use Modules\Shared\Services\AuditLogger;
+use Modules\Documents\Data\DocumentTemplateData;
 use Modules\Documents\Services\DocumentTemplateService;
+use Modules\Invoicing\Models\DocumentTemplate;
+use Modules\Shared\Services\AuditLogger;
+use Modules\Workspace\Models\Business;
 
 class CreateDocumentTemplateAction
 {
@@ -15,17 +16,14 @@ class CreateDocumentTemplateAction
         private readonly AuditLogger $audit,
     ) {}
 
-    /**
-     * @param  array<string, mixed>  $validated
-     */
-    public function execute(Business $business, User $actor, array $validated, ?string $ipAddress = null): DocumentTemplate
+    public function execute(Business $business, User $actor, DocumentTemplateData $data, ?string $ipAddress = null): DocumentTemplate
     {
         $template = $business->documentTemplates()->create([
-            ...$validated,
+            ...$data->attributes,
             'is_default' => false,
         ]);
 
-        if (! empty($validated['is_default'])) {
+        if ($data->isDefault) {
             $template = $this->templates->setDefault($template);
         }
 
