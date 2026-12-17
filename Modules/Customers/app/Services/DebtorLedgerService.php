@@ -3,6 +3,7 @@
 namespace Modules\Customers\Services;
 
 use Modules\Workspace\Models\Business;
+use Modules\Customers\Data\DebtorLedgerFilterData;
 use Modules\Customers\Models\Customer;
 use Modules\Invoicing\Models\Invoice;
 use Modules\Payments\Models\Payment;
@@ -31,15 +32,13 @@ class DebtorLedgerService
      */
     public function paginateDebtors(
         Business $business,
-        string $search,
-        string $bucket,
-        string $sort,
-        int $perPage,
-        int $currentPage
+        DebtorLedgerFilterData $filter,
     ): array {
-        $search = trim($search);
-        $perPage = max(1, min(100, $perPage));
-        $currentPage = max(1, $currentPage);
+        $search = trim($filter->search);
+        $bucket = $filter->bucket;
+        $sort = $filter->sort;
+        $perPage = max(1, min(100, $filter->perPage));
+        $currentPage = max(1, $filter->page);
 
         $built = $this->buildDebtorRows($business, $search, false);
         $rows = $built['rows'];

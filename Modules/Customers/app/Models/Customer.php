@@ -26,6 +26,8 @@ class Customer extends Model
         'work_phone',
         'currency',
         'tin',
+        'bank_account_number',
+        'bank_name',
         'website',
         'department',
         'designation',

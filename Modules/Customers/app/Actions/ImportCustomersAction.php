@@ -2,18 +2,25 @@
 
 namespace Modules\Customers\Actions;
 
-use Modules\Workspace\Models\Business;
-use Modules\Customers\Models\Customer;
-use Modules\Auth\Models\User;
-use Modules\Shared\Services\AuditLogger;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Modules\Auth\Models\User;
+use Modules\Customers\Data\ImportCustomersData;
+use Modules\Customers\Models\Customer;
+use Modules\Shared\Services\AuditLogger;
+use Modules\Subscription\Services\EntitlementService;
+use Modules\Workspace\Models\Business;
+use SimpleXMLElement;
 use ZipArchive;
 
 class ImportCustomersAction
 {
+    private const MAX_XLSX_XML_BYTES = 5_242_880;
 
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly EntitlementService $entitlements,
+    ) {}
 
     /**
      * @return array{headers: list<string>, preview_rows: list<list<string>>, total_rows: int, sheets: list<string>, active_sheet: ?string}
@@ -60,20 +67,18 @@ class ImportCustomersAction
     }
 
     /**
-     * @param  array<string, string>|null  $fieldMap
      * @return array{imported_count: int, updated_count: int, skipped_count: int, errors: list<string>}
      */
     public function execute(
         Business $business,
         User $actor,
-        UploadedFile $file,
+        ImportCustomersData $data,
         ?string $ipAddress = null,
-        string $encoding = 'auto',
-        string $duplicateMode = 'skip',
-        ?array $fieldMap = null,
-        ?string $sheetName = null,
     ): array {
-        $rows = $this->parseRows($file, $encoding, $sheetName);
+        $encoding = $data->encoding;
+        $duplicateMode = $data->duplicateMode;
+        $fieldMap = $data->fieldMap;
+        $rows = $this->parseRows($data->file, $encoding, $data->sheet);
 
         if ($rows === []) {
             return ['imported_count' => 0, 'updated_count' => 0, 'skipped_count' => 0, 'errors' => ['Uploaded file is empty or unreadable.']];
@@ -109,6 +114,7 @@ class ImportCustomersAction
         $skipped = 0;
         $errors = [];
         $rowNumber = 1;
+        $limit = $this->entitlements->planFor($business)['customers_limit'] ?? null;
 
         DB::transaction(function () use (
             $rows,
@@ -117,12 +123,18 @@ class ImportCustomersAction
             $normalizedMap,
             $business,
             $duplicateMode,
+            $limit,
             &$imported,
             &$updated,
             &$skipped,
             &$errors,
             &$rowNumber
         ): void {
+            $remainingSlots = $limit !== null
+                ? max(0, (int) $limit - $business->customers()->count())
+                : null;
+            $limitNotified = false;
+
             foreach ($rows as $row) {
                 $rowNumber++;
 
@@ -227,7 +239,7 @@ class ImportCustomersAction
                         ->where(function ($q) use ($phone, $email): void {
                             $q->where('phone', $phone);
                             if ($email !== '') {
-                                $q->orWhereRaw('LOWER(email) = ?', [strtolower($email)]);
+                                $q->orWhere('email', strtolower($email));
                             }
                         })
                         ->first();
@@ -300,8 +312,19 @@ class ImportCustomersAction
                     $existing->update($attributes);
                     $updated++;
                 } else {
+                    if ($remainingSlots !== null && $remainingSlots <= 0) {
+                        $skipped++;
+                        if (! $limitNotified) {
+                            $errors[] = "Customer limit reached ({$limit}) for your current plan. Upgrade to import more customers.";
+                            $limitNotified = true;
+                        }
+                        continue;
+                    }
                     $business->customers()->create($attributes);
                     $imported++;
+                    if ($remainingSlots !== null) {
+                        $remainingSlots--;
+                    }
                 }
             }
         });
@@ -425,39 +448,33 @@ class ImportCustomersAction
     private function resolveXlsxSheets(ZipArchive $zip): array
     {
         $relsMap = [];
-        $relsXml = $zip->getFromName('xl/_rels/workbook.xml.rels');
-        if ($relsXml !== false) {
-            $rels = @simplexml_load_string($relsXml);
-            if ($rels !== false) {
-                foreach ($rels->Relationship as $rel) {
-                    $id = (string) $rel['Id'];
-                    $target = ltrim((string) $rel['Target'], '/');
-                    if ($target !== '' && ! str_starts_with($target, 'xl/')) {
-                        $target = 'xl/'.$target;
-                    }
-                    if ($id !== '' && $target !== '') {
-                        $relsMap[$id] = $target;
-                    }
+        $rels = $this->readZipXml($zip, 'xl/_rels/workbook.xml.rels');
+        if ($rels !== null) {
+            foreach ($rels->Relationship as $rel) {
+                $id = (string) $rel['Id'];
+                $target = ltrim((string) $rel['Target'], '/');
+                if ($target !== '' && ! str_contains($target, '..') && ! str_starts_with($target, 'xl/')) {
+                    $target = 'xl/'.$target;
+                }
+                if ($id !== '' && $target !== '' && ! str_contains($target, '..')) {
+                    $relsMap[$id] = $target;
                 }
             }
         }
 
         $sheets = [];
-        $wbXml = $zip->getFromName('xl/workbook.xml');
-        if ($wbXml !== false) {
-            $wb = @simplexml_load_string($wbXml);
-            if ($wb !== false && isset($wb->sheets->sheet)) {
-                $index = 1;
-                foreach ($wb->sheets->sheet as $sheetNode) {
-                    $name = trim((string) $sheetNode['name']) ?: "Sheet{$index}";
-                    $rAttrs = $sheetNode->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships');
-                    $rId = $rAttrs ? (string) ($rAttrs['id'] ?? '') : '';
-                    $target = $rId !== '' && isset($relsMap[$rId])
-                        ? $relsMap[$rId]
-                        : "xl/worksheets/sheet{$index}.xml";
-                    $sheets[] = ['name' => $name, 'target' => $target];
-                    $index++;
-                }
+        $wb = $this->readZipXml($zip, 'xl/workbook.xml');
+        if ($wb !== null && isset($wb->sheets->sheet)) {
+            $index = 1;
+            foreach ($wb->sheets->sheet as $sheetNode) {
+                $name = trim((string) $sheetNode['name']) ?: "Sheet{$index}";
+                $rAttrs = $sheetNode->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships');
+                $rId = $rAttrs ? (string) ($rAttrs['id'] ?? '') : '';
+                $target = $rId !== '' && isset($relsMap[$rId])
+                    ? $relsMap[$rId]
+                    : "xl/worksheets/sheet{$index}.xml";
+                $sheets[] = ['name' => $name, 'target' => $target];
+                $index++;
             }
         }
 
@@ -482,20 +499,17 @@ class ImportCustomersAction
 
         try {
             $sharedStrings = [];
-            $sharedXml = $zip->getFromName('xl/sharedStrings.xml');
-            if ($sharedXml !== false) {
-                $sx = @simplexml_load_string($sharedXml);
-                if ($sx !== false) {
-                    foreach ($sx->si as $si) {
-                        if (isset($si->t)) {
-                            $sharedStrings[] = (string) $si->t;
-                        } else {
-                            $text = '';
-                            foreach ($si->r as $run) {
-                                $text .= (string) $run->t;
-                            }
-                            $sharedStrings[] = $text;
+            $sx = $this->readZipXml($zip, 'xl/sharedStrings.xml');
+            if ($sx !== null) {
+                foreach ($sx->si as $si) {
+                    if (isset($si->t)) {
+                        $sharedStrings[] = (string) $si->t;
+                    } else {
+                        $text = '';
+                        foreach ($si->r as $run) {
+                            $text .= (string) $run->t;
                         }
+                        $sharedStrings[] = $text;
                     }
                 }
             }
@@ -514,13 +528,8 @@ class ImportCustomersAction
                 }
             }
 
-            $sheetXml = $zip->getFromName($targetPath);
-            if ($sheetXml === false) {
-                return [];
-            }
-
-            $sheet = @simplexml_load_string($sheetXml);
-            if ($sheet === false || ! isset($sheet->sheetData->row)) {
+            $sheet = $this->readZipXml($zip, $targetPath);
+            if ($sheet === null || ! isset($sheet->sheetData->row)) {
                 return [];
             }
 
@@ -591,5 +600,26 @@ class ImportCustomersAction
         $clean = strtolower(trim($clean));
 
         return str_replace([' ', '-'], '_', $clean);
+    }
+
+    private function readZipXml(ZipArchive $zip, string $entryName): ?SimpleXMLElement
+    {
+        if (str_contains($entryName, '..')) {
+            return null;
+        }
+
+        $stat = $zip->statName($entryName);
+        if (! is_array($stat) || ($stat['size'] ?? 0) > self::MAX_XLSX_XML_BYTES) {
+            return null;
+        }
+
+        $xml = $zip->getFromName($entryName);
+        if ($xml === false || strlen($xml) > self::MAX_XLSX_XML_BYTES) {
+            return null;
+        }
+
+        $parsed = @simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOCDATA);
+
+        return $parsed instanceof SimpleXMLElement ? $parsed : null;
     }
 }
