@@ -2,37 +2,40 @@
 
 namespace Modules\Subscription\Actions;
 
-use Modules\Workspace\Http\Resources\BusinessResource;
-use Modules\Workspace\Models\Business;
-use Modules\Subscription\Models\SubscriptionPayment;
-use Modules\Auth\Models\User;
-use Modules\Shared\Services\AuditLogger;
-use Modules\Subscription\Services\EntitlementService;
-use Modules\Payments\Services\PaystackService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
+use Modules\Auth\Models\User;
+use Modules\Payments\Services\PaymentGatewayManager;
+use Modules\Payments\Services\PaystackService;
+use Modules\Shared\Services\AuditLogger;
+use Modules\Subscription\Data\SubscribePlanData;
+use Modules\Subscription\Models\SubscriptionPayment;
+use Modules\Subscription\Services\EntitlementService;
+use Modules\Workspace\Http\Resources\BusinessResource;
+use Modules\Workspace\Models\Business;
 
 class SubscribePlanAction
 {
     public function __construct(
         private readonly EntitlementService $entitlements,
         private readonly PaystackService $paystack,
+        private readonly PaymentGatewayManager $gateways,
         private readonly AuditLogger $audit,
     ) {}
 
     public function execute(
         Business $business,
         User $actor,
-        string $planId,
+        SubscribePlanData $data,
         ?string $ipAddress = null,
-        string $billingCycle = 'monthly'
     ): JsonResponse {
-        $normalizedPlan = $this->entitlements->normalizePlanId($planId);
-        $cycle = $billingCycle === 'annual' ? 'annual' : 'monthly';
+        $normalizedPlan = $this->entitlements->normalizePlanId($data->plan);
+        $cycle = $data->billing_cycle;
+        $activeGateway = $this->gateways->resolve();
 
-        if ($normalizedPlan !== 'starter' && $this->paystack->isConfigured()) {
+        if ($normalizedPlan !== 'starter' && ($this->paystack->isConfigured() || $activeGateway->isConfigured())) {
             return response()->json([
-                'message' => 'Use Paystack checkout to activate paid plans.',
+                'message' => "Use {$activeGateway->label()} checkout to activate paid plans.",
             ], 422);
         }
 
@@ -93,7 +96,7 @@ class SubscribePlanAction
         ], $ipAddress);
 
         return response()->json([
-            'business' => $updatedBusiness,
+            'business' => new BusinessResource($updatedBusiness),
             'usage' => $this->entitlements->usageSummary($updatedBusiness),
         ]);
     }

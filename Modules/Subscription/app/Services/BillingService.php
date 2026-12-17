@@ -2,12 +2,25 @@
 
 namespace Modules\Subscription\Services;
 
-use Modules\Payments\Services\PaymentGatewayManager;
-use Modules\Shared\Models\AuditLog;
-use Modules\Workspace\Models\Business;
-use Modules\Subscription\Services\EntitlementService;
-use Modules\Payments\Services\PaystackService;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
+use Modules\Auth\Models\User;
+use Modules\Payments\Services\PaymentGatewayManager;
+use Modules\Payments\Services\PaystackService;
+use Modules\Shared\Models\AuditLog;
+use Modules\Subscription\Actions\CancelSubscriptionAction;
+use Modules\Subscription\Actions\CheckoutSubscriptionAction;
+use Modules\Subscription\Actions\DowngradeSubscriptionAction;
+use Modules\Subscription\Actions\GetBillingOverviewAction;
+use Modules\Subscription\Actions\QueryBillingAuditLogsAction;
+use Modules\Subscription\Actions\SubscribePlanAction;
+use Modules\Subscription\Actions\VerifySubscriptionPaymentAction;
+use Modules\Subscription\Data\CancelSubscriptionData;
+use Modules\Subscription\Data\CheckoutSubscriptionData;
+use Modules\Subscription\Data\DowngradeSubscriptionData;
+use Modules\Subscription\Data\SubscribePlanData;
+use Modules\Subscription\Data\VerifySubscriptionData;
+use Modules\Workspace\Models\Business;
 
 class BillingService
 {
@@ -15,6 +28,13 @@ class BillingService
         private readonly EntitlementService $entitlements,
         private readonly PaystackService $paystack,
         private readonly PaymentGatewayManager $gateways,
+        private readonly GetBillingOverviewAction $getOverview,
+        private readonly QueryBillingAuditLogsAction $queryAuditLogs,
+        private readonly CheckoutSubscriptionAction $checkoutAction,
+        private readonly VerifySubscriptionPaymentAction $verifyAction,
+        private readonly SubscribePlanAction $subscribeAction,
+        private readonly CancelSubscriptionAction $cancelAction,
+        private readonly DowngradeSubscriptionAction $downgradeAction,
     ) {}
 
     /**
@@ -28,11 +48,33 @@ class BillingService
             'paystack_configured' => $this->paystack->isConfigured(),
             'active_payment_provider' => $this->gateways->activeProviderKey(),
             'payment_providers' => $this->gateways->availableProviders(),
-            'subscription_payments' => $business->subscriptionPayments()
-                ->latest()
-                ->limit(20)
-                ->get(),
+            'subscription_payments' => $this->getOverview->execute($business),
         ];
+    }
+
+    public function checkout(Business $business, User $actor, CheckoutSubscriptionData $data, ?string $ipAddress = null): JsonResponse
+    {
+        return $this->checkoutAction->execute($business, $actor, $data, $ipAddress);
+    }
+
+    public function verify(Business $business, User $actor, VerifySubscriptionData $data, ?string $ipAddress = null): JsonResponse
+    {
+        return $this->verifyAction->execute($business, $actor, $data, $ipAddress);
+    }
+
+    public function subscribe(Business $business, User $actor, SubscribePlanData $data, ?string $ipAddress = null): JsonResponse
+    {
+        return $this->subscribeAction->execute($business, $actor, $data, $ipAddress);
+    }
+
+    public function cancel(Business $business, User $actor, CancelSubscriptionData $data, ?string $ipAddress = null): JsonResponse
+    {
+        return $this->cancelAction->execute($business, $actor, $data, $ipAddress);
+    }
+
+    public function downgrade(Business $business, User $actor, DowngradeSubscriptionData $data, ?string $ipAddress = null): JsonResponse
+    {
+        return $this->downgradeAction->execute($business, $actor, $data, $ipAddress);
     }
 
     /**
@@ -40,10 +82,6 @@ class BillingService
      */
     public function auditLogs(Business $business): Collection
     {
-        return AuditLog::where('business_id', $business->id)
-            ->with('user:id,uuid,name,email')
-            ->latest()
-            ->limit(100)
-            ->get();
+        return $this->queryAuditLogs->execute($business);
     }
 }

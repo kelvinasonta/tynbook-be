@@ -226,6 +226,7 @@ class Milestone2And3Test extends TestCase
     public function test_paystack_saas_checkout_verify_and_webhook_upgrade_plan_idempotently(): void
     {
         config([
+            'services.payment_provider' => 'paystack',
             'services.paystack.secret_key' => 'sk_test_platform_tynbook',
             'services.paystack.base_url' => 'https://api.paystack.co',
             'services.paystack.growth_plan_code' => 'PLN_growth_123',

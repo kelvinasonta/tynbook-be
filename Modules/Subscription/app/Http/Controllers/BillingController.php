@@ -2,21 +2,21 @@
 
 namespace Modules\Subscription\Http\Controllers;
 
-use Modules\Subscription\Actions\CancelSubscriptionAction;
-use Modules\Subscription\Actions\CheckoutSubscriptionAction;
-use Modules\Subscription\Actions\DowngradeSubscriptionAction;
-use Modules\Subscription\Actions\SubscribePlanAction;
-use Modules\Subscription\Actions\VerifySubscriptionPaymentAction;
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
+use Modules\Subscription\Data\CancelSubscriptionData;
+use Modules\Subscription\Data\CheckoutSubscriptionData;
+use Modules\Subscription\Data\DowngradeSubscriptionData;
+use Modules\Subscription\Data\SubscribePlanData;
+use Modules\Subscription\Data\VerifySubscriptionData;
 use Modules\Subscription\Http\Requests\CancelBillingRequest;
 use Modules\Subscription\Http\Requests\CheckoutBillingRequest;
 use Modules\Subscription\Http\Requests\DowngradeBillingRequest;
 use Modules\Subscription\Http\Requests\SubscribeBillingRequest;
 use Modules\Subscription\Http\Requests\VerifyBillingRequest;
 use Modules\Subscription\Services\BillingService;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 class BillingController extends Controller
 {
@@ -34,50 +34,69 @@ class BillingController extends Controller
         return response()->json($this->billing->overview($business));
     }
 
-    public function checkout(CheckoutBillingRequest $request, CheckoutSubscriptionAction $action): JsonResponse
+    public function checkout(CheckoutBillingRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'billing.manage');
 
-        return $action->execute($business, $request->user(), $request->validated(), $request->ip());
-    }
-
-    public function verify(VerifyBillingRequest $request, VerifySubscriptionPaymentAction $action): JsonResponse
-    {
-        $business = $this->business($request);
-        $this->authorizePermission($request, $business, 'billing.manage');
-
-        return $action->execute($business, $request->user(), (string) $request->validated('reference'), $request->ip());
-    }
-
-    public function subscribe(SubscribeBillingRequest $request, SubscribePlanAction $action): JsonResponse
-    {
-        $business = $this->business($request);
-        $this->authorizePermission($request, $business, 'billing.manage');
-
-        return $action->execute(
+        return $this->billing->checkout(
             $business,
             $request->user(),
-            (string) $request->validated('plan'),
-            $request->ip(),
-            (string) ($request->validated('billing_cycle') ?? 'monthly')
+            CheckoutSubscriptionData::fromRequest($request->validated()),
+            $request->ip()
         );
     }
 
-    public function cancel(CancelBillingRequest $request, CancelSubscriptionAction $action): JsonResponse
+    public function verify(VerifyBillingRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'billing.manage');
 
-        return $action->execute($business, $request->user(), $request->validated(), $request->ip());
+        return $this->billing->verify(
+            $business,
+            $request->user(),
+            VerifySubscriptionData::fromRequest($request->validated()),
+            $request->ip()
+        );
     }
 
-    public function downgrade(DowngradeBillingRequest $request, DowngradeSubscriptionAction $action): JsonResponse
+    public function subscribe(SubscribeBillingRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'billing.manage');
 
-        return $action->execute($business, $request->user(), $request->validated(), $request->ip());
+        return $this->billing->subscribe(
+            $business,
+            $request->user(),
+            SubscribePlanData::fromRequest($request->validated()),
+            $request->ip()
+        );
+    }
+
+    public function cancel(CancelBillingRequest $request): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizePermission($request, $business, 'billing.manage');
+
+        return $this->billing->cancel(
+            $business,
+            $request->user(),
+            CancelSubscriptionData::fromRequest($request->validated()),
+            $request->ip()
+        );
+    }
+
+    public function downgrade(DowngradeBillingRequest $request): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizePermission($request, $business, 'billing.manage');
+
+        return $this->billing->downgrade(
+            $business,
+            $request->user(),
+            DowngradeSubscriptionData::fromRequest($request->validated()),
+            $request->ip()
+        );
     }
 
     public function auditLogs(Request $request): JsonResponse

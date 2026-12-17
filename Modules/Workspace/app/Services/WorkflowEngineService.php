@@ -10,10 +10,10 @@ use Modules\Notifications\Mail\InvoiceChaserMail;
 use Modules\Workspace\Models\Business;
 use Modules\Shared\Models\Tenant\CrmActivity;
 use Modules\Shared\Models\Tenant\Task;
-use Modules\Shared\Models\Tenant\WorkflowLog;
 use Modules\Shared\Models\Tenant\WorkflowRule;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
+use Modules\Workspace\Actions\RecordWorkflowExecutionAction;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
@@ -204,19 +204,7 @@ class WorkflowEngineService
                     }
                 }
 
-                WorkflowLog::create([
-                    'workflow_rule_id' => $rule->id,
-                    'trigger_event' => $event,
-                    'subject_type' => isset($context['entity_type']) ? (string) $context['entity_type'] : null,
-                    'subject_id' => isset($context['entity_id']) ? (int) $context['entity_id'] : null,
-                    'status' => 'executed',
-                    'summary' => implode(', ', $summaries) ?: 'Matched with no actions',
-                    'payload' => $context,
-                    'executed_at' => now(),
-                ]);
-
-                $rule->increment('executions_count');
-                $rule->forceFill(['last_triggered_at' => now()])->save();
+                app(RecordWorkflowExecutionAction::class)->execute($rule, $event, $context, $summaries);
                 $executed++;
             }
 
