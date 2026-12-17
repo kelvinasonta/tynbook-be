@@ -60,7 +60,7 @@ return [
     |
     */
 
-    'expiration' => null,
+    'expiration' => env('SANCTUM_EXPIRATION', 10080) !== null ? (int) env('SANCTUM_EXPIRATION', 10080) : null,
 
     /*
     |--------------------------------------------------------------------------
