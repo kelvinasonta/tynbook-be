@@ -2,21 +2,22 @@
 
 namespace Modules\Workspace\Services;
 
+use Illuminate\Support\Facades\Mail;
+use Modules\Auth\Models\User;
 use Modules\Notifications\Mail\TeamInvitationMail;
+use Modules\Shared\Services\PermissionCatalog;
+use Modules\Shared\Support\SecurityHelpers;
+use Modules\Workspace\Actions\GetPublicInvitationAction;
 use Modules\Workspace\Models\Business;
 use Modules\Workspace\Models\Role;
 use Modules\Workspace\Models\TeamInvitation;
-use Modules\Auth\Models\User;
-use Modules\Shared\Services\PermissionCatalog;
-use Modules\Workspace\Services\RoleService;
-use Modules\Shared\Support\SecurityHelpers;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 class TeamService
 {
     public function __construct(
         private readonly RoleService $roleService,
+        private readonly GetPublicInvitationAction $getPublicInvitationAction,
     ) {}
 
     /**
@@ -71,28 +72,7 @@ class TeamService
      */
     public function getPublicInvitation(string $token): array
     {
-        $invitation = TeamInvitation::where('token', $token)
-            ->with(['business:id,uuid,name,logo_path,brand_color,accent_color,tagline,updated_at', 'inviter:id,uuid,name'])
-            ->firstOrFail();
-
-        if ($invitation->status === TeamInvitation::STATUS_PENDING && $invitation->expires_at->isPast()) {
-            $invitation->update(['status' => TeamInvitation::STATUS_EXPIRED]);
-        }
-
-        return [
-            'invitation' => [
-                'first_name' => $invitation->first_name,
-                'last_name' => $invitation->last_name,
-                'name' => $invitation->name,
-                'email' => $invitation->email,
-                'role' => $invitation->role,
-                'status' => $invitation->status,
-                'expires_at' => $invitation->expires_at,
-                'business' => $invitation->business,
-                'inviter' => $invitation->inviter,
-                'existing_user' => User::whereRaw('LOWER(email) = ?', [strtolower($invitation->email)])->exists(),
-            ],
-        ];
+        return $this->getPublicInvitationAction->execute($token);
     }
 
     public function guardRoleEscalation(User $actor, Business $business, Role $targetRole): void
@@ -144,5 +124,35 @@ class TeamService
         }
 
         return $acceptUrl;
+    }
+
+    /**
+     * Resolve first, last, and full name from either split fields or a combined name.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array{first_name: ?string, last_name: ?string, full_name: string}
+     */
+    public function resolveNames(array $validated): array
+    {
+        $firstName = trim((string) ($validated['first_name'] ?? ''));
+        $lastName = trim((string) ($validated['last_name'] ?? ''));
+        $rawName = trim((string) ($validated['name'] ?? ''));
+
+        if ($firstName === '' && $rawName !== '') {
+            $parts = preg_split('/\s+/', $rawName, 2) ?: [];
+            $firstName = $parts[0] ?? $rawName;
+            $lastName = $parts[1] ?? '';
+        }
+
+        $fullName = trim("{$firstName} {$lastName}");
+        if ($fullName === '') {
+            $fullName = $rawName;
+        }
+
+        return [
+            'first_name' => $firstName !== '' ? $firstName : null,
+            'last_name' => $lastName !== '' ? $lastName : null,
+            'full_name' => $fullName,
+        ];
     }
 }

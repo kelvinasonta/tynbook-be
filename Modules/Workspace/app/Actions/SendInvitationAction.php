@@ -51,13 +51,13 @@ class SendInvitationAction
 
         // Clean up any stale expired pending invitations for this email before issuing a fresh one
         $business->invitations()
-            ->whereRaw('LOWER(email) = ?', [$email])
+            ->where('email', $email)
             ->where('status', TeamInvitation::STATUS_PENDING)
             ->where('expires_at', '<=', now())
             ->update(['status' => TeamInvitation::STATUS_EXPIRED]);
 
         $pendingExists = $business->invitations()
-            ->whereRaw('LOWER(email) = ?', [$email])
+            ->where('email', $email)
             ->where('status', TeamInvitation::STATUS_PENDING)
             ->where('expires_at', '>', now())
             ->exists();
@@ -66,27 +66,14 @@ class SendInvitationAction
             abort(422, 'A pending invitation already exists for this email.');
         }
 
-        $firstName = trim((string) ($validated['first_name'] ?? ''));
-        $lastName = trim((string) ($validated['last_name'] ?? ''));
-        $rawName = trim((string) ($validated['name'] ?? ''));
-
-        if ($firstName === '' && $rawName !== '') {
-            $parts = preg_split('/\s+/', $rawName, 2) ?: [];
-            $firstName = $parts[0] ?? $rawName;
-            $lastName = $parts[1] ?? '';
-        }
-
-        $fullName = trim("{$firstName} {$lastName}");
-        if ($fullName === '') {
-            $fullName = $rawName;
-        }
+        $names = $this->teamService->resolveNames($validated);
 
         $invitation = TeamInvitation::create([
             'business_id' => $business->id,
             'invited_by' => $actor->id,
-            'first_name' => $firstName !== '' ? $firstName : null,
-            'last_name' => $lastName !== '' ? $lastName : null,
-            'name' => $fullName,
+            'first_name' => $names['first_name'],
+            'last_name' => $names['last_name'],
+            'name' => $names['full_name'],
             'email' => $email,
             'role' => $roleModel->slug,
             'role_id' => $roleModel->id,

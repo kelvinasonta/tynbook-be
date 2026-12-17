@@ -2,10 +2,14 @@
 
 namespace Modules\Workspace\Services;
 
+use Modules\Workspace\Actions\UpdateEnabledModulesAction;
 use Modules\Workspace\Models\Business;
 
 class ModuleManager
 {
+    public function __construct(
+        private readonly UpdateEnabledModulesAction $updateEnabledModulesAction,
+    ) {}
     /**
      * @return list<array<string, mixed>>
      */
@@ -68,10 +72,6 @@ class ModuleManager
             }
         }
 
-        $business->update([
-            'enabled_modules' => array_values(array_unique($clean)),
-        ]);
-
-        return $business->fresh();
+        return $this->updateEnabledModulesAction->execute($business, $clean);
     }
 }

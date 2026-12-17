@@ -4,8 +4,10 @@ namespace Modules\Workspace\Http\Controllers;
 
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
+use Modules\Workspace\Data\UpdateWorkspaceFocusData;
 use Modules\Workspace\Http\Requests\CreateTenantBackupRequest;
 use Modules\Workspace\Http\Requests\UpdateModulesRequest;
+use Modules\Workspace\Http\Requests\UpdateWorkspaceFocusRequest;
 use Modules\Shared\Models\TenantBackup;
 use Modules\Workspace\Services\ModuleWorkspaceService;
 use Illuminate\Http\JsonResponse;
@@ -42,33 +44,16 @@ class ModuleController extends Controller
         return response()->json($payload);
     }
 
-    public function updateFocus(Request $request): JsonResponse
+    public function updateFocus(UpdateWorkspaceFocusRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'settings.manage');
 
-        $data = $request->validate([
-            'focus_mode' => ['required', 'in:bank_bookkeeping,invoicing_bills,inventory_sales,full_accounting'],
-        ]);
+        $dto = UpdateWorkspaceFocusData::fromRequest($request->validated());
 
-        $map = [
-            'bank_bookkeeping' => ['finance', 'workforce', 'documents', 'communications', 'bi'],
-            'invoicing_bills' => ['finance', 'workforce', 'documents', 'communications', 'bi'],
-            'inventory_sales' => ['finance', 'crm', 'sales_orders', 'inventory', 'workforce', 'documents', 'communications', 'bi'],
-            'full_accounting' => ['finance', 'crm', 'sales_orders', 'inventory', 'workforce', 'operations', 'documents', 'communications', 'workflows', 'bi'],
-        ];
-
-        $focus = $data['focus_mode'];
-        $business->update(['focus_mode' => $focus]);
-
-        $payload = $this->workspaceService->updateEnabledModules(
-            $business->fresh(),
-            $request->user(),
-            $map[$focus],
-            $request->ip(),
+        return response()->json(
+            $this->workspaceService->updateFocus($business, $request->user(), $dto, $request->ip())
         );
-
-        return response()->json($payload + ['focus_mode' => $focus]);
     }
 
     public function tenancyDetails(Request $request): JsonResponse

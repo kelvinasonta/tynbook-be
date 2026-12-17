@@ -2,6 +2,7 @@
 
 namespace Modules\Subscription\Actions;
 
+use Modules\Subscription\Data\CheckoutSubscriptionData;
 use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Models\Business;
 use Modules\Subscription\Models\SubscriptionPayment;
@@ -24,13 +25,10 @@ class CheckoutSubscriptionAction
         private readonly AuditLogger $audit,
     ) {}
 
-    /**
-     * @param  array<string, mixed>  $validated
-     */
-    public function execute(Business $business, User $actor, array $validated, ?string $ipAddress = null): JsonResponse
+    public function execute(Business $business, User $actor, CheckoutSubscriptionData $data, ?string $ipAddress = null): JsonResponse
     {
-        $planId = $this->entitlements->normalizePlanId((string) $validated['plan']);
-        $billingCycle = ($validated['billing_cycle'] ?? 'monthly') === 'annual' ? 'annual' : 'monthly';
+        $planId = $this->entitlements->normalizePlanId($data->plan);
+        $billingCycle = $data->billing_cycle;
         $planConfig = $this->entitlements->getPlan($planId);
         if (! $planConfig) {
             return response()->json(['message' => 'Unknown subscription plan.'], 422);
@@ -64,7 +62,7 @@ class CheckoutSubscriptionAction
             : (int) $planConfig['price_kobo'];
 
         $reference = 'CNG-SUB-'.$business->id.'-'.strtoupper(Str::random(10));
-        $gateway = $this->gateways->resolve(isset($validated['provider']) ? (string) $validated['provider'] : null);
+        $gateway = $this->gateways->resolve($data->provider);
 
         if (! $gateway->isConfigured()) {
             if (! app()->environment(['local', 'testing']) && ! config('billing.allow_sandbox', false)) {
@@ -103,8 +101,8 @@ class CheckoutSubscriptionAction
             ]);
         }
 
-        $callbackBase = SecurityHelpers::resolveTrustedFrontendUrl($validated['callback_url'] ?? null);
-        $rawCallbackPath = isset($validated['callback_url']) ? (string) (parse_url((string) $validated['callback_url'], PHP_URL_PATH) ?: '') : '';
+        $callbackBase = SecurityHelpers::resolveTrustedFrontendUrl($data->callback_url);
+        $rawCallbackPath = $data->callback_url !== null ? (string) (parse_url($data->callback_url, PHP_URL_PATH) ?: '') : '';
         $callbackPath = str_starts_with($rawCallbackPath, '/') && str_contains($rawCallbackPath, 'billing')
             ? $rawCallbackPath
             : '/billing';
@@ -142,11 +140,7 @@ class CheckoutSubscriptionAction
                 ],
             ]);
         } catch (RuntimeException $e) {
-            $safeMsg = SecurityHelpers::redactSecrets($e->getMessage(), [
-                (string) config('services.paystack.secret_key'),
-                (string) config('services.bachs.secret_key'),
-                (string) config('services.flutterwave.secret_key'),
-            ]);
+            $safeMsg = $this->gateways->redactError($e->getMessage());
             $subPayment->update([
                 'status' => SubscriptionPayment::STATUS_FAILED,
                 'failure_reason' => Str::limit($safeMsg, 250, ''),

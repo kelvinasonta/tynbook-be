@@ -6,6 +6,8 @@ use Modules\Workspace\Models\Business;
 use Modules\Shared\Models\TenantBackup;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Workspace\Actions\UpdateWorkspaceFocusAction;
+use Modules\Workspace\Data\UpdateWorkspaceFocusData;
 use Modules\Workspace\Services\ModuleManager;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 
@@ -15,6 +17,7 @@ class ModuleWorkspaceService
         private readonly ModuleManager $modules,
         private readonly TenantDatabaseManager $tenancy,
         private readonly AuditLogger $audit,
+        private readonly UpdateWorkspaceFocusAction $updateFocusAction,
     ) {}
 
     /**
@@ -57,6 +60,28 @@ class ModuleWorkspaceService
             'enabled_modules' => $this->modules->enabledFor($updated),
             'business' => $updated,
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function updateFocus(
+        Business $business,
+        User $actor,
+        UpdateWorkspaceFocusData $data,
+        ?string $ipAddress = null,
+    ): array {
+        $map = [
+            'bank_bookkeeping' => ['finance', 'workforce', 'documents', 'communications', 'bi'],
+            'invoicing_bills' => ['finance', 'workforce', 'documents', 'communications', 'bi'],
+            'inventory_sales' => ['finance', 'crm', 'sales_orders', 'inventory', 'workforce', 'documents', 'communications', 'bi'],
+            'full_accounting' => ['finance', 'crm', 'sales_orders', 'inventory', 'workforce', 'operations', 'documents', 'communications', 'workflows', 'bi'],
+        ];
+
+        $freshBusiness = $this->updateFocusAction->execute($business, $data->focus_mode);
+        $payload = $this->updateEnabledModules($freshBusiness, $actor, $map[$data->focus_mode], $ipAddress);
+
+        return $payload + ['focus_mode' => $data->focus_mode];
     }
 
     /**

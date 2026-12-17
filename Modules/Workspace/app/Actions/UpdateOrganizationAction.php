@@ -29,6 +29,48 @@ class UpdateOrganizationAction
             unset($validated['einvoice_api_secret']);
         }
 
+        $paystackKeyChanged = false;
+        if (! empty($validated['clear_paystack_secret_key'])) {
+            $validated['paystack_secret_key'] = null;
+            $paystackKeyChanged = ! empty($organization->paystack_secret_key);
+        } elseif (array_key_exists('paystack_secret_key', $validated)) {
+            $trimmedSecret = trim((string) $validated['paystack_secret_key']);
+            if ($trimmedSecret === '') {
+                unset($validated['paystack_secret_key']);
+            } else {
+                $validated['paystack_secret_key'] = $trimmedSecret;
+                $paystackKeyChanged = true;
+            }
+        }
+        unset($validated['clear_paystack_secret_key']);
+
+        $bachsKeyChanged = false;
+        if (! empty($validated['clear_bachs_secret_key'])) {
+            $validated['bachs_secret_key'] = null;
+            $validated['bachs_webhook_secret'] = null;
+            $bachsKeyChanged = ! empty($organization->bachs_secret_key);
+        } else {
+            if (array_key_exists('bachs_secret_key', $validated)) {
+                $trimmedBachs = trim((string) $validated['bachs_secret_key']);
+                if ($trimmedBachs === '') {
+                    unset($validated['bachs_secret_key']);
+                } else {
+                    $validated['bachs_secret_key'] = $trimmedBachs;
+                    $bachsKeyChanged = true;
+                }
+            }
+            if (array_key_exists('bachs_webhook_secret', $validated)) {
+                $trimmedWebhook = trim((string) $validated['bachs_webhook_secret']);
+                if ($trimmedWebhook === '') {
+                    unset($validated['bachs_webhook_secret']);
+                } else {
+                    $validated['bachs_webhook_secret'] = $trimmedWebhook;
+                    $bachsKeyChanged = true;
+                }
+            }
+        }
+        unset($validated['clear_bachs_secret_key']);
+
         $trackedFields = [
             'name',
             'rc_number',
@@ -41,6 +83,8 @@ class UpdateOrganizationAction
             'account_number',
             'account_name',
             'paystack_payment_link',
+            'preferred_payment_gateway',
+            'paystack_public_key',
             'default_vat_rate',
             'vat_registered',
             'default_wht_rate',
@@ -54,9 +98,9 @@ class UpdateOrganizationAction
         $organization->update($validated);
         $fresh = $organization->fresh();
         $changes = AuditLogger::diff($before, $fresh->only($trackedFields), $trackedFields);
-        $bankFieldsChanged = array_intersect(
+        $bankFieldsChanged = $paystackKeyChanged || $bachsKeyChanged || array_intersect(
             array_keys($changes),
-            ['bank_name', 'account_number', 'account_name', 'paystack_payment_link']
+            ['bank_name', 'account_number', 'account_name', 'paystack_payment_link', 'preferred_payment_gateway', 'paystack_public_key']
         ) !== [];
 
         $this->audit->log(
@@ -67,6 +111,8 @@ class UpdateOrganizationAction
             [
                 'name' => $fresh->name,
                 'changes' => $changes,
+                ...($paystackKeyChanged ? ['paystack_secret_key_updated' => true] : []),
+                ...($bachsKeyChanged ? ['bachs_credentials_updated' => true] : []),
             ],
             $ip
         );
