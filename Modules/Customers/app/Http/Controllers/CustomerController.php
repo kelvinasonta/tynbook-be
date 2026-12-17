@@ -2,23 +2,22 @@
 
 namespace Modules\Customers\Http\Controllers;
 
-use Modules\Customers\Actions\CreateCustomerAction;
-use Modules\Customers\Actions\DeleteCustomerAction;
-use Modules\Customers\Actions\ImportCustomersAction;
-use Modules\Customers\Actions\UpdateCustomerAction;
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use InvalidArgumentException;
+use Modules\Customers\Data\CreditCheckData;
+use Modules\Customers\Data\CustomerData;
+use Modules\Customers\Data\ExportCustomersData;
+use Modules\Customers\Data\ImportCustomersData;
 use Modules\Customers\Http\Requests\CreditCheckRequest;
+use Modules\Customers\Http\Requests\ExportCustomersRequest;
 use Modules\Customers\Http\Requests\ImportCustomersRequest;
 use Modules\Customers\Http\Requests\StoreCustomerRequest;
 use Modules\Customers\Http\Requests\UpdateCustomerRequest;
 use Modules\Customers\Models\Customer;
-use Modules\Customers\Services\CustomerExportService;
 use Modules\Customers\Services\CustomerService;
-use Modules\Subscription\Services\EntitlementService;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use InvalidArgumentException;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -48,31 +47,31 @@ class CustomerController extends Controller
         ]);
     }
 
-    public function store(StoreCustomerRequest $request, CreateCustomerAction $action, EntitlementService $entitlements): JsonResponse
+    public function store(StoreCustomerRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'customers.create');
 
-        if (! $entitlements->canCreateCustomer($business)) {
-            return response()->json([
-                'code' => 'plan_upgrade_required',
-                'required_plan' => 'business',
-                'message' => 'Starter plan is limited to 50 customers. Upgrade to Business for unlimited customers.',
-            ], 402);
+        $result = $this->customerService->create(
+            $business,
+            $request->user(),
+            CustomerData::fromRequest($request->validated()),
+        );
+
+        if ($result instanceof JsonResponse) {
+            return $result;
         }
 
-        $customer = $action->execute($business, $request->user(), $request->validated());
-
-        return response()->json(['customer' => $customer], 201);
+        return response()->json(['customer' => $result], 201);
     }
 
-    public function inspectImport(ImportCustomersRequest $request, ImportCustomersAction $action): JsonResponse
+    public function inspectImport(ImportCustomersRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'customers.create');
 
         return response()->json(
-            $action->inspect(
+            $this->customerService->inspectImport(
                 $request->file('file'),
                 (string) ($request->validated('encoding') ?? 'auto'),
                 $request->validated('sheet'),
@@ -80,32 +79,21 @@ class CustomerController extends Controller
         );
     }
 
-    public function import(ImportCustomersRequest $request, ImportCustomersAction $action, EntitlementService $entitlements): JsonResponse
+    public function import(ImportCustomersRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'customers.create');
 
-        if (! $entitlements->canCreateCustomer($business)) {
-            return response()->json([
-                'code' => 'plan_upgrade_required',
-                'required_plan' => 'business',
-                'message' => 'Starter plan is limited to 50 customers. Upgrade to Business for unlimited customers.',
-            ], 402);
-        }
-
-        $rawMap = $request->validated('field_map');
-        $fieldMap = is_string($rawMap) && $rawMap !== '' ? json_decode($rawMap, true) : null;
-
-        $result = $action->execute(
+        $result = $this->customerService->import(
             $business,
             $request->user(),
-            $request->file('file'),
+            ImportCustomersData::fromRequest($request->file('file'), $request->validated()),
             $request->ip(),
-            (string) ($request->validated('encoding') ?? 'auto'),
-            (string) ($request->validated('duplicate_mode') ?? 'skip'),
-            is_array($fieldMap) ? $fieldMap : null,
-            $request->validated('sheet'),
         );
+
+        if ($result instanceof JsonResponse) {
+            return $result;
+        }
 
         if ($result['imported_count'] === 0 && $result['updated_count'] === 0 && $result['skipped_count'] === 0 && $result['errors'] !== []) {
             return response()->json([
@@ -120,29 +108,17 @@ class CustomerController extends Controller
         ]);
     }
 
-    public function export(Request $request, CustomerExportService $exportService, EntitlementService $entitlements): StreamedResponse|BinaryFileResponse|JsonResponse
+    public function export(ExportCustomersRequest $request): StreamedResponse|BinaryFileResponse|JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeAnyPermission($request, $business, ['customers.export', 'reports.export', 'customers.view']);
 
-        if (! $entitlements->canExportCsv($business)) {
-            return response()->json([
-                'code' => 'plan_upgrade_required',
-                'required_plan' => 'business',
-                'message' => 'Excel & CSV exports are available on Business and Enterprise plans.',
-            ], 402);
-        }
-
-        $validated = $request->validate([
-            'format' => ['nullable', 'in:csv,xlsx'],
-            'segment' => ['nullable', 'in:all,active,owing,business,individual,portal'],
-            'limit' => ['nullable', 'integer', 'min:0', 'max:5000'],
-            'sort' => ['nullable', 'in:newest,name_asc,balance_desc'],
-            'columns' => ['nullable', 'array'],
-            'columns.*' => ['string'],
-        ]);
-
-        return $exportService->export($business, $request->user(), $validated, $request->ip());
+        return $this->customerService->export(
+            $business,
+            $request->user(),
+            ExportCustomersData::fromRequest($request->validated()),
+            $request->ip(),
+        );
     }
 
     public function show(Request $request, Customer $customer): JsonResponse
@@ -156,13 +132,19 @@ class CustomerController extends Controller
         ]);
     }
 
-    public function update(UpdateCustomerRequest $request, Customer $customer, UpdateCustomerAction $action): JsonResponse
+    public function update(UpdateCustomerRequest $request, Customer $customer): JsonResponse
     {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($customer->business_id, $business);
         $this->authorizePermission($request, $business, 'customers.edit');
 
-        $updated = $action->execute($business, $customer, $request->user(), $request->validated(), $request->ip());
+        $updated = $this->customerService->update(
+            $business,
+            $customer,
+            $request->user(),
+            CustomerData::fromRequest($request->validated()),
+            $request->ip(),
+        );
 
         return response()->json(['customer' => $updated]);
     }
@@ -173,27 +155,24 @@ class CustomerController extends Controller
         $this->assertBelongsToBusiness($customer->business_id, $business);
         $this->authorizeAnyPermission($request, $business, ['invoices.create', 'quotes.send', 'customers.view']);
 
-        $validated = $request->validated();
-
         return response()->json(
             $this->customerService->checkCreditLimit(
                 $business,
                 $customer,
                 $request->user(),
-                (int) $validated['proposed_amount_kobo'],
-                $validated['exclude_invoice_id'] ?? null,
+                CreditCheckData::fromRequest($request->validated()),
             )
         );
     }
 
-    public function destroy(Request $request, Customer $customer, DeleteCustomerAction $action): JsonResponse
+    public function destroy(Request $request, Customer $customer): JsonResponse
     {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($customer->business_id, $business);
         $this->authorizePermission($request, $business, 'customers.delete');
 
         try {
-            $action->execute($business, $customer, $request->user(), $request->ip());
+            $this->customerService->delete($business, $customer, $request->user(), $request->ip());
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }

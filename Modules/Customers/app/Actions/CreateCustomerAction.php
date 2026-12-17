@@ -2,10 +2,11 @@
 
 namespace Modules\Customers\Actions;
 
-use Modules\Workspace\Models\Business;
-use Modules\Customers\Models\Customer;
 use Modules\Auth\Models\User;
+use Modules\Customers\Data\CustomerData;
+use Modules\Customers\Models\Customer;
 use Modules\Notifications\Services\InAppNotificationService;
+use Modules\Workspace\Models\Business;
 use Modules\Workspace\Services\WorkflowEngineService;
 
 class CreateCustomerAction
@@ -15,19 +16,17 @@ class CreateCustomerAction
         private readonly InAppNotificationService $notifications,
     ) {}
 
-    /**
-     * @param  array<string, mixed>  $validated
-     */
-    public function execute(Business $business, User $actor, array $validated): Customer
+    public function execute(Business $business, User $actor, CustomerData $data): Customer
     {
+        $attributes = $data->attributes;
         $customer = $business->customers()->create([
-            ...$validated,
-            'customer_type' => $validated['customer_type'] ?? 'business',
-            'currency' => $validated['currency'] ?? ($business->currency ?: 'NGN'),
-            'credit_limit_kobo' => $validated['credit_limit_kobo'] ?? 0,
-            'credit_limit_mode' => $validated['credit_limit_mode'] ?? null,
-            'payment_terms_days' => $validated['payment_terms_days'] ?? 14,
-            'portal_enabled' => $validated['portal_enabled'] ?? true,
+            ...$attributes,
+            'customer_type' => $attributes['customer_type'] ?? 'business',
+            'currency' => $attributes['currency'] ?? ($business->currency ?: 'NGN'),
+            'credit_limit_kobo' => $attributes['credit_limit_kobo'] ?? 0,
+            'credit_limit_mode' => $attributes['credit_limit_mode'] ?? null,
+            'payment_terms_days' => $attributes['payment_terms_days'] ?? 14,
+            'portal_enabled' => $attributes['portal_enabled'] ?? true,
         ]);
 
         $displayName = $customer->name ?: $customer->company_name;

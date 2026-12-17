@@ -26,6 +26,8 @@ class UpdateCustomerRequest extends FormRequest
             'work_phone' => ['nullable', 'string', 'max:32'],
             'currency' => ['nullable', 'in:NGN,USD,GBP,EUR,GHS,KES'],
             'tin' => ['nullable', 'string', 'max:64'],
+            'bank_account_number' => ['nullable', 'string', 'max:24', 'regex:/^[0-9]{6,24}$/'],
+            'bank_name' => ['nullable', 'string', 'max:120'],
             'website' => ['nullable', 'url', 'max:255'],
             'department' => ['nullable', 'string', 'max:120'],
             'designation' => ['nullable', 'string', 'max:120'],

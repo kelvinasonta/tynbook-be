@@ -2,11 +2,12 @@
 
 namespace Modules\Customers\Http\Controllers;
 
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
+use Modules\Customers\Data\DebtorLedgerFilterData;
 use Modules\Customers\Models\Customer;
-use Modules\Shared\Services\AuditLogger;
 use Modules\Customers\Services\DebtorLedgerService;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
+use Modules\Shared\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -27,11 +28,13 @@ class DebtorLedgerController extends Controller
 
         $result = $this->ledgerService->paginateDebtors(
             $business,
-            (string) $request->query('search', ''),
-            (string) $request->query('bucket', 'all'),
-            (string) $request->query('sort', 'overdue_desc'),
-            $this->perPage($request, 15, 100),
-            (int) $request->integer('page', 1),
+            new DebtorLedgerFilterData(
+                search: (string) $request->query('search', ''),
+                bucket: (string) $request->query('bucket', 'all'),
+                sort: (string) $request->query('sort', 'overdue_desc'),
+                perPage: $this->perPage($request, 15, 100),
+                page: (int) $request->integer('page', 1),
+            ),
         );
 
         return response()->json([

@@ -2,10 +2,11 @@
 
 namespace Modules\Customers\Actions;
 
-use Modules\Workspace\Models\Business;
-use Modules\Customers\Models\Customer;
 use Modules\Auth\Models\User;
+use Modules\Customers\Data\CustomerData;
+use Modules\Customers\Models\Customer;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Workspace\Models\Business;
 
 class UpdateCustomerAction
 {
@@ -23,16 +24,13 @@ class UpdateCustomerAction
 
     public function __construct(private readonly AuditLogger $audit) {}
 
-    /**
-     * @param  array<string, mixed>  $validated
-     */
-    public function execute(Business $business, Customer $customer, User $actor, array $validated, ?string $ipAddress = null): Customer
+    public function execute(Business $business, Customer $customer, User $actor, CustomerData $data, ?string $ipAddress = null): Customer
     {
         $before = $customer->only(self::TRACKED_FIELDS);
         $oldLimit = (int) $customer->credit_limit_kobo;
         $oldMode = $customer->credit_limit_mode;
 
-        $customer->update($validated);
+        $customer->update($data->attributes);
         $fresh = $customer->fresh();
         $changes = AuditLogger::diff($before, $fresh->only(self::TRACKED_FIELDS), self::TRACKED_FIELDS);
 

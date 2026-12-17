@@ -1,6 +1,3 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use Modules\Customers\Http\Controllers\CustomersController;
-
-Route::resource('customers', CustomersController::class)->names('customers');
+// Customers API routes are registered in Modules/Customers/routes/api.php.
