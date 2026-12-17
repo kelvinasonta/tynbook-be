@@ -6,6 +6,7 @@ use Modules\Auth\Actions\UpdateBusinessAction;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Auth\Http\Requests\UpdateBusinessRequest;
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Illuminate\Http\JsonResponse;
 
 class UpdateBusinessController extends Controller
@@ -20,7 +21,7 @@ class UpdateBusinessController extends Controller
         $fresh = $action->execute($business, $request->user(), $request->validated(), $request->ip());
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organizations' => $this->userOrganizationsPayload($request->user(), $fresh),
         ]);
     }

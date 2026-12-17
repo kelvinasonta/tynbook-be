@@ -5,7 +5,7 @@ use Modules\Operations\Http\Controllers\OperationsController;
 use Modules\Operations\Http\Controllers\PayrollController;
 use Modules\Operations\Http\Controllers\ProjectManagementController;
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // Workforce, Business Operations & Calendar
     Route::get('/operations/overview', [OperationsController::class, 'overview']);
     Route::get('/operations/departments', [OperationsController::class, 'listDepartments']);

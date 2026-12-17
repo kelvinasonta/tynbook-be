@@ -33,6 +33,7 @@ class BillsAndPayablesTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         $business = Business::where('uuid', $res->json('business.id'))->firstOrFail();
         $user->forceFill([
             'plan' => 'business',

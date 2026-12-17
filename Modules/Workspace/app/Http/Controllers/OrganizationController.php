@@ -6,11 +6,15 @@ use Modules\Workspace\Actions\CreateOrganizationAction;
 use Modules\Shared\Actions\DeleteOrganizationLogoAction;
 use Modules\Workspace\Actions\SwitchOrganizationAction;
 use Modules\Workspace\Actions\UpdateOrganizationAction;
+use Modules\Workspace\Data\InvoicePreferencesData;
+use Modules\Workspace\Http\Requests\UpdateInvoicePreferencesRequest;
+use Modules\Workspace\Services\OrganizationService;
 use Modules\Shared\Actions\UploadOrganizationLogoAction;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Workspace\Http\Requests\StoreOrganizationRequest;
 use Modules\Workspace\Http\Requests\UpdateOrganizationRequest;
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Shared\Http\Requests\UploadOrganizationLogoRequest;
 use Modules\Workspace\Models\Business;
 use Modules\Shared\Services\PermissionCatalog;
@@ -66,7 +70,7 @@ class OrganizationController extends Controller
 
         return response()->json([
             'organization' => $this->formatOrganizationSummary($fresh, $user, $fresh->id),
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'role' => 'owner',
             'permissions' => PermissionCatalog::allKeys(),
             'organizations' => $this->userOrganizationsPayload($user->fresh(), $fresh),
@@ -102,33 +106,26 @@ class OrganizationController extends Controller
 
         return response()->json([
             'organization' => $this->formatOrganizationSummary($fresh, $user, $active?->id),
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organizations' => $this->userOrganizationsPayload($user, $active),
         ]);
     }
 
-    public function updateInvoicePreferences(Request $request, Business $organization): JsonResponse
-    {
+    public function updateInvoicePreferences(
+        UpdateInvoicePreferencesRequest $request,
+        Business $organization,
+        OrganizationService $organizationService,
+    ): JsonResponse {
         $this->authorizeAnyPermission($request, $organization, ['settings.edit', 'settings.manage', 'invoices.create']);
         $this->assertOrganizationActive($organization);
 
-        $validated = $request->validate([
-            'enable_discount' => ['required', 'boolean'],
-            'enable_wht' => ['required', 'boolean'],
-            'enable_lpo_number' => ['required', 'boolean'],
-            'enable_approval_ref' => ['required', 'boolean'],
-            'enable_wht_category' => ['required', 'boolean'],
-            'enable_per_item_vat' => ['sometimes', 'boolean'],
-            'enable_nrs_einvoicing' => ['sometimes', 'boolean'],
-        ]);
-
-        $organization->update(['invoice_preferences' => $validated]);
-        $fresh = $organization->fresh();
+        $dto = InvoicePreferencesData::fromRequest($request->validated());
+        $fresh = $organizationService->updateInvoicePreferences($organization, $dto);
         $user = $request->user();
         $active = $user->activeBusiness();
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organization' => $this->formatOrganizationSummary($fresh, $user, $active?->id),
             'invoice_preferences' => $fresh->invoice_preferences,
         ]);
@@ -154,7 +151,7 @@ class OrganizationController extends Controller
         $fresh = $result['business'];
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organization' => $this->formatOrganizationSummary($fresh, $user, $fresh->id),
             'role' => $role,
             'permissions' => $result['permissions'],
@@ -171,11 +168,15 @@ class OrganizationController extends Controller
         $this->assertOrganizationActive($organization);
 
         $user = $request->user();
-        $fresh = $action->execute($organization, $user, $request->file('logo'), $request->ip());
+        try {
+            $fresh = $action->execute($organization, $user, $request->file('logo'), $request->ip());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
         $active = $user->activeBusiness();
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organization' => $this->formatOrganizationSummary($fresh, $user, $active?->id),
             'organizations' => $this->userOrganizationsPayload($user, $active),
             'logo_url' => $fresh->logo_url,
@@ -195,7 +196,7 @@ class OrganizationController extends Controller
         $active = $user->activeBusiness();
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organization' => $this->formatOrganizationSummary($fresh, $user, $active?->id),
             'organizations' => $this->userOrganizationsPayload($user, $active),
         ]);

@@ -2,8 +2,9 @@
 
 namespace Tests;
 
-use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Storage;
+use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -18,6 +19,9 @@ abstract class TestCase extends BaseTestCase
             'SESSION_DRIVER' => 'array',
             'QUEUE_CONNECTION' => 'sync',
             'MAIL_MAILER' => 'array',
+            'FILESYSTEM_DISK' => 'local',
+            'FILESYSTEM_PUBLIC_DISK' => 'public',
+            'FILESYSTEM_PRIVATE_DISK' => 'local',
         ] as $key => $value) {
             putenv("{$key}={$value}");
             $_ENV[$key] = $value;
@@ -25,6 +29,9 @@ abstract class TestCase extends BaseTestCase
         }
 
         parent::setUp();
+
+        Storage::fake('public');
+        Storage::fake('local');
 
         if (! app()->environment('testing') || config('database.default') !== 'sqlite') {
             throw new \RuntimeException(

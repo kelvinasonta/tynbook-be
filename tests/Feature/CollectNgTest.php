@@ -28,7 +28,7 @@ class CollectNgTest extends TestCase
         ]);
 
         $response->assertCreated()
-            ->assertJsonStructure(['token', 'user', 'business']);
+            ->assertJsonStructure(['requires_verification', 'verification_token', 'message', 'user', 'business']);
 
         $businessId = $response->json('business.id');
         $this->assertDatabaseCount('chaser_rules', 4);
@@ -266,7 +266,7 @@ class CollectNgTest extends TestCase
         $business = Business::create([
             'owner_id' => $user->id,
             'name' => 'Webhook Biz',
-            'paystack_secret_key' => 'sk_test_collectng_secret_123',
+            'paystack_secret_key' => 'sk_test_tynbook_secret_123',
         ]);
         $business->users()->attach($user->id, ['role' => 'owner']);
         $customer = Customer::create(['business_id' => $business->id, 'name' => 'Paystack Buyer', 'phone' => '08031230000']);
@@ -306,7 +306,7 @@ class CollectNgTest extends TestCase
         ], $payload)->assertUnauthorized();
 
         // Valid signature settles invoice
-        $validSig = hash_hmac('sha512', $payload, 'sk_test_collectng_secret_123');
+        $validSig = hash_hmac('sha512', $payload, 'sk_test_tynbook_secret_123');
         $this->call('POST', '/api/webhooks/paystack', [], [], [], [
             'CONTENT_TYPE' => 'application/json',
             'HTTP_X_PAYSTACK_SIGNATURE' => $validSig,

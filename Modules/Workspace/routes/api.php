@@ -21,7 +21,7 @@ Route::middleware('throttle:60,1')->group(function (): void {
 Route::post('/public/invitations/{token}/accept', [TeamController::class, 'acceptInvitation'])
     ->middleware('throttle:15,1');
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // Organization & Multi-Tenant Workspace Management
     Route::get('/organizations', [OrganizationController::class, 'index']);
     Route::post('/organizations', [OrganizationController::class, 'store']);

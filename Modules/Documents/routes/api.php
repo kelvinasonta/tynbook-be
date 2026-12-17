@@ -5,7 +5,7 @@ use Modules\Documents\Http\Controllers\DocumentTemplateController;
 use Modules\Documents\Http\Controllers\DocumentVaultController;
 use Modules\Documents\Http\Controllers\SupportTicketController;
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/templates', [DocumentTemplateController::class, 'index']);
     Route::post('/templates', [DocumentTemplateController::class, 'store']);
     Route::get('/templates/{template}', [DocumentTemplateController::class, 'show']);

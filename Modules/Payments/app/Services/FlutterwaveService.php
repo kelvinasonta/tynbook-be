@@ -4,7 +4,9 @@ namespace Modules\Payments\Services;
 
 use Illuminate\Support\Facades\Http;
 use Modules\Payments\Contracts\PaymentGatewayInterface;
+use Modules\Shared\Support\SecurityHelpers;
 use RuntimeException;
+use Throwable;
 
 class FlutterwaveService implements PaymentGatewayInterface
 {
@@ -81,13 +83,26 @@ class FlutterwaveService implements PaymentGatewayInterface
             $payload['payment_plan'] = $planId;
         }
 
-        $response = Http::withToken($secret)
-            ->acceptJson()
-            ->timeout(20)
-            ->post($this->baseUrl().'/payments', $payload);
+        $secrets = [$secret, (string) config('services.flutterwave.secret_key')];
+
+        try {
+            $response = Http::withToken($secret)
+                ->acceptJson()
+                ->timeout(20)
+                ->post($this->baseUrl().'/payments', $payload);
+        } catch (Throwable $e) {
+            throw new RuntimeException(
+                SecurityHelpers::redactSecrets($e->getMessage(), $secrets),
+                0,
+                $e
+            );
+        }
 
         if ($response->failed() || strtolower((string) $response->json('status')) !== 'success') {
-            $msg = (string) ($response->json('message') ?? 'Flutterwave payment initialization failed.');
+            $msg = SecurityHelpers::redactSecrets(
+                (string) ($response->json('message') ?? 'Flutterwave payment initialization failed.'),
+                $secrets
+            );
             throw new RuntimeException($msg);
         }
 
@@ -110,15 +125,28 @@ class FlutterwaveService implements PaymentGatewayInterface
             throw new RuntimeException('Flutterwave secret key is not configured.');
         }
 
-        $response = Http::withToken($secret)
-            ->acceptJson()
-            ->timeout(20)
-            ->get($this->baseUrl().'/transactions/verify_by_reference', [
-                'tx_ref' => $reference,
-            ]);
+        $secrets = [$secret, (string) config('services.flutterwave.secret_key')];
+
+        try {
+            $response = Http::withToken($secret)
+                ->acceptJson()
+                ->timeout(20)
+                ->get($this->baseUrl().'/transactions/verify_by_reference', [
+                    'tx_ref' => $reference,
+                ]);
+        } catch (Throwable $e) {
+            throw new RuntimeException(
+                SecurityHelpers::redactSecrets($e->getMessage(), $secrets),
+                0,
+                $e
+            );
+        }
 
         if ($response->failed() || strtolower((string) $response->json('status')) !== 'success') {
-            $msg = (string) ($response->json('message') ?? 'Unable to verify Flutterwave transaction.');
+            $msg = SecurityHelpers::redactSecrets(
+                (string) ($response->json('message') ?? 'Unable to verify Flutterwave transaction.'),
+                $secrets
+            );
             throw new RuntimeException($msg);
         }
 

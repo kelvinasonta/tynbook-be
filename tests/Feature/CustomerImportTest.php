@@ -432,4 +432,56 @@ class CustomerImportTest extends TestCase
         $xlsxResponse->assertOk();
         $xlsxResponse->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     }
+
+    public function test_starter_plan_customer_limit_is_enforced_during_bulk_csv_import_and_oauth_connect(): void
+    {
+        $user = User::factory()->create(['plan' => 'starter']);
+        $business = Business::create([
+            'owner_id' => $user->id,
+            'name' => 'Starter Cap Ltd',
+            'email' => 'owner@startercap.ng',
+            'phone' => '08077770000',
+            'plan' => 'starter',
+        ]);
+
+        app(RoleService::class)->ensureDefaultRoles($business);
+        $ownerRole = app(RoleService::class)->resolveRole($business, 'owner');
+        $business->users()->attach($user->id, [
+            'role' => 'owner',
+            'role_id' => $ownerRole?->id,
+            'status' => 'active',
+        ]);
+        $user->forceFill(['active_business_id' => $business->id])->save();
+
+        // Pre-populate 49 customers (Starter cap = 50)
+        for ($i = 1; $i <= 49; $i++) {
+            Customer::create([
+                'business_id' => $business->id,
+                'name' => "Existing {$i}",
+                'phone' => sprintf('0801000%04d', $i),
+                'customer_type' => 'business',
+            ]);
+        }
+
+        Sanctum::actingAs($user);
+
+        // CSV has 3 new customers -> only 1 should be created (50 total), 2 skipped with plan error
+        $csv = "Name,Phone,Email\n"
+            ."Batch One,08099990001,b1@example.com\n"
+            ."Batch Two,08099990002,b2@example.com\n"
+            ."Batch Three,08099990003,b3@example.com\n";
+        $file = UploadedFile::fake()->createWithContent('batch.csv', $csv);
+
+        $this->post('/api/customers/import', ['file' => $file])
+            ->assertOk()
+            ->assertJsonPath('imported_count', 1)
+            ->assertJsonPath('skipped_count', 2);
+
+        $this->assertSame(50, $business->customers()->count());
+
+        // Now at 50/50 -> OAuth contact sync connect is blocked with 402
+        $this->postJson('/api/customers/import/oauth/google/connect')
+            ->assertStatus(402)
+            ->assertJsonPath('code', 'plan_upgrade_required');
+    }
 }

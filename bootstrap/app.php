@@ -1,6 +1,7 @@
 <?php
 
 use Modules\Shared\Http\Middleware\CheckPlatformMaintenance;
+use Modules\Shared\Http\Middleware\EnsureEmailVerified;
 use Modules\Shared\Http\Middleware\EnsureModuleEnabled;
 use Modules\Shared\Http\Middleware\EnsureSuperAdmin;
 use Modules\Shared\Http\Middleware\ResolveUuidInputs;
@@ -27,11 +28,13 @@ return Application::configure(basePath: dirname(__DIR__))
         ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trustProxies(at: '*');
+        $trustedProxies = trim((string) env('TRUSTED_PROXIES', '*'));
+        $middleware->trustProxies(at: $trustedProxies === '*' ? '*' : array_map('trim', explode(',', $trustedProxies)));
 
         $middleware->alias([
             'super_admin' => EnsureSuperAdmin::class,
             'module' => EnsureModuleEnabled::class,
+            'verified_api' => EnsureEmailVerified::class,
         ]);
 
         $middleware->appendToPriorityList(

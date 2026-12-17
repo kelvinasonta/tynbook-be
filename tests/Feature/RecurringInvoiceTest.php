@@ -171,7 +171,7 @@ class RecurringInvoiceTest extends TestCase
         [$owner, $business, $customer] = $this->setupWorkspace('growth');
         Sanctum::actingAs($owner);
 
-        // Schedule 1: due today -> picked up by artisan collectng:run-recurring --sync
+        // Schedule 1: due today -> picked up by artisan tynbook:run-recurring --sync
         $today = now()->toDateString();
         $dueScheduleId = $this->postJson('/api/recurring-invoices', $this->schedulePayload($customer, [
             'title' => 'Due Today Weekly',

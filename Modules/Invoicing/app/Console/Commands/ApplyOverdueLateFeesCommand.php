@@ -15,7 +15,7 @@ class ApplyOverdueLateFeesCommand extends Command
     {
         $count = $terms->applyOverdueLateFees();
 
-        $this->info("CollectNG: Applied late fees to {$count} overdue invoice(s).");
+        $this->info("TynBook: Applied late fees to {$count} overdue invoice(s).");
 
         return self::SUCCESS;
     }

@@ -2,15 +2,24 @@
 
 namespace Modules\Documents\Services;
 
-use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\CompanyDocument;
-use Modules\Auth\Models\User;
-use Modules\Shared\Support\SecurityHelpers;
 use Illuminate\Support\Facades\Storage;
+use Modules\Auth\Models\User;
+use Modules\Documents\Actions\DeleteCompanyDocumentAction;
+use Modules\Documents\Actions\ListCompanyDocumentsAction;
+use Modules\Documents\Actions\UploadCompanyDocumentAction;
+use Modules\Documents\Data\StoreDocumentVaultData;
+use Modules\Shared\Models\Tenant\CompanyDocument;
+use Modules\Workspace\Models\Business;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DocumentVaultService
 {
+    public function __construct(
+        private readonly ListCompanyDocumentsAction $listAction,
+        private readonly UploadCompanyDocumentAction $uploadAction,
+        private readonly DeleteCompanyDocumentAction $deleteAction,
+    ) {}
+
     /**
      * @return array<string, mixed>
      */
@@ -20,48 +29,22 @@ class DocumentVaultService
         ?int $entityId,
         string $search,
     ): array {
-        $search = trim($search);
+        return $this->listAction->execute($folder, $entityType, $entityId, $search);
+    }
 
-        $documents = CompanyDocument::query()
-            ->when($folder !== null && $folder !== '', fn ($q) => $q->where('folder', $folder))
-            ->when($entityType !== null && $entityType !== '', fn ($q) => $q->where('entity_type', $entityType))
-            ->when($entityId !== null, fn ($q) => $q->where('entity_id', $entityId))
-            ->when($search !== '', function ($q) use ($search): void {
-                $escaped = SecurityHelpers::escapeLike($search);
-                $q->where(function ($sub) use ($escaped): void {
-                    $sub->where('title', 'like', "%{$escaped}%")
-                        ->orWhere('original_name', 'like', "%{$escaped}%");
-                });
-            })
-            ->latest('id')
-            ->limit(500)
-            ->get();
+    public function upload(Business $business, User $actor, StoreDocumentVaultData $data, ?string $ipAddress = null): CompanyDocument
+    {
+        return $this->uploadAction->execute($business, $actor, $data, $ipAddress);
+    }
 
-        $uploaderIds = $documents->pluck('uploaded_by')->filter()->unique()->values();
-        $uploaders = $uploaderIds->isNotEmpty()
-            ? User::whereIn('id', $uploaderIds)->get(['id', 'name', 'email'])->keyBy('id')
-            : collect();
-
-        $payload = $documents->map(fn (CompanyDocument $doc) => [
-            ...$doc->toArray(),
-            'uploader' => $doc->uploaded_by ? $uploaders->get($doc->uploaded_by) : null,
-        ])->values();
-
-        $folders = CompanyDocument::query()
-            ->distinct()
-            ->orderBy('folder')
-            ->pluck('folder')
-            ->values();
-
-        return [
-            'documents' => $payload,
-            'folders' => $folders,
-        ];
+    public function delete(Business $business, int $documentId, User $actor, ?string $ipAddress = null): void
+    {
+        $this->deleteAction->execute($business, $documentId, $actor, $ipAddress);
     }
 
     public function downloadResponse(Business $business, int $documentId): StreamedResponse
     {
-        $document = CompanyDocument::findOrFail($documentId);
+        $document = $this->listAction->findById($documentId);
         $expectedPrefix = "tenants/{$business->id}/documents/";
 
         abort_if(

@@ -32,7 +32,7 @@ class RegisterData
         return new self(
             first_name: $firstName,
             last_name: $lastName,
-            email: trim((string) $data['email']),
+            email: trim(strtolower((string) $data['email'])),
             business_name: trim((string) $data['business_name']),
             phone: trim((string) ($data['phone'] ?? '')),
             currency: trim((string) ($data['currency'] ?? 'NGN')) ?: 'NGN',

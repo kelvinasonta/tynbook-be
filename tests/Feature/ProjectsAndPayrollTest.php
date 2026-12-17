@@ -17,6 +17,10 @@ class ProjectsAndPayrollTest extends TestCase
      */
     private function bootTenant(string $suffix): array
     {
+        if (! \Nwidart\Modules\Facades\Module::isEnabled('Operations')) {
+            $this->markTestSkipped('Operations module is disabled for MVP.');
+        }
+
         $res = $this->postJson('/api/auth/register', [
             'name' => "Owner {$suffix}",
             'email' => "pp-{$suffix}@example.com",
@@ -25,6 +29,7 @@ class ProjectsAndPayrollTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         $business = Business::where('uuid', $res->json('business.id'))->firstOrFail();
         $user->forceFill(['plan' => 'scale'])->save();
         $business->forceFill(['plan' => 'scale', 'trial_ends_at' => now()->addDays(14)])->save();

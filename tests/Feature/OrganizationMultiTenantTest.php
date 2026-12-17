@@ -358,4 +358,61 @@ class OrganizationMultiTenantTest extends TestCase
         $this->assertStringContainsString('no-store', (string) $secured->headers->get('Cache-Control'));
         $this->assertStringContainsString('X-Organization-Id', (string) $secured->headers->get('Vary'));
     }
+
+    public function test_owner_can_set_rotate_and_clear_paystack_secret_key_without_leaking_secret(): void
+    {
+        $owner = User::factory()->create();
+        $org = Business::create(['owner_id' => $owner->id, 'name' => 'Gateway Org']);
+        $org->users()->attach($owner->id, ['role' => 'owner']);
+        $owner->update(['active_business_id' => $org->id]);
+
+        Sanctum::actingAs($owner);
+
+        // Initially not configured
+        $this->getJson('/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('business.has_paystack_credentials', false);
+
+        // Set initial secret key
+        $setRes = $this->putJson("/api/organizations/{$org->uuid}", [
+            'name' => $org->name,
+            'default_vat_rate' => 7.5,
+            'default_wht_rate' => 0,
+            'invoice_prefix' => 'INV',
+            'paystack_secret_key' => 'sk_test_initial_12345',
+        ])->assertOk();
+
+        $setRes->assertJsonPath('business.has_paystack_credentials', true);
+        $this->assertStringNotContainsString('sk_test_initial_12345', $setRes->getContent());
+        $this->assertArrayNotHasKey('paystack_secret_key', $setRes->json('business'));
+        $this->assertSame('sk_test_initial_12345', $org->fresh()->paystack_secret_key);
+
+        // Audit logs must never store the raw secret
+        $auditRes = $this->getJson('/api/audit-logs')->assertOk();
+        $this->assertStringNotContainsString('sk_test_initial_12345', $auditRes->getContent());
+
+        // Blank input must preserve the existing secret key
+        $blankRes = $this->putJson("/api/organizations/{$org->uuid}", [
+            'name' => $org->name,
+            'default_vat_rate' => 7.5,
+            'default_wht_rate' => 0,
+            'invoice_prefix' => 'INV',
+            'paystack_secret_key' => '',
+        ])->assertOk();
+
+        $blankRes->assertJsonPath('business.has_paystack_credentials', true);
+        $this->assertSame('sk_test_initial_12345', $org->fresh()->paystack_secret_key);
+
+        // Explicit clear removes the stored secret key
+        $clearRes = $this->putJson("/api/organizations/{$org->uuid}", [
+            'name' => $org->name,
+            'default_vat_rate' => 7.5,
+            'default_wht_rate' => 0,
+            'invoice_prefix' => 'INV',
+            'clear_paystack_secret_key' => true,
+        ])->assertOk();
+
+        $clearRes->assertJsonPath('business.has_paystack_credentials', false);
+        $this->assertNull($org->fresh()->paystack_secret_key);
+    }
 }

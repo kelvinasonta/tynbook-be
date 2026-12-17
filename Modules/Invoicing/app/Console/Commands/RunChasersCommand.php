@@ -15,7 +15,7 @@ class RunChasersCommand extends Command
     {
         $count = $chasers->runAutomatedChasers(null, (string) config('app.frontend_url', 'http://localhost:5173'));
 
-        $this->info("CollectNG: Queued {$count} payment reminder(s).");
+        $this->info("TynBook: Queued {$count} payment reminder(s).");
 
         return self::SUCCESS;
     }

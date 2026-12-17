@@ -3,7 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Subscription\Http\Controllers\BillingController;
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/billing', [BillingController::class, 'index']);
     Route::post('/billing/checkout', [BillingController::class, 'checkout']);
     Route::post('/billing/verify', [BillingController::class, 'verify']);

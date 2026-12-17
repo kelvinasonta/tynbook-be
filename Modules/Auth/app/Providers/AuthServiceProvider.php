@@ -2,8 +2,9 @@
 
 namespace Modules\Auth\Providers;
 
-use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Auth\Console\Commands\PurgeDeletedAccountsCommand;
+use Nwidart\Modules\Support\ModuleServiceProvider;
 
 class AuthServiceProvider extends ModuleServiceProvider
 {
@@ -22,7 +23,9 @@ class AuthServiceProvider extends ModuleServiceProvider
      *
      * @var string[]
      */
-    // protected array $commands = [];
+    protected array $commands = [
+        PurgeDeletedAccountsCommand::class,
+    ];
 
     /**
      * Provider classes to register.

@@ -2,41 +2,38 @@
 
 namespace Modules\Documents\Actions;
 
+use Illuminate\Support\Facades\DB;
+use Modules\Auth\Models\User;
+use Modules\Documents\Data\StoreSupportTicketData;
+use Modules\Shared\Services\AuditLogger;
 use Modules\Workspace\Models\Business;
 use Modules\Workspace\Models\SupportTicket;
 use Modules\Workspace\Models\SupportTicketReply;
-use Modules\Auth\Models\User;
-use Modules\Shared\Services\AuditLogger;
-use Modules\Documents\Services\SupportTicketService;
-use Illuminate\Support\Facades\DB;
 
 class CreateSupportTicketAction
 {
     public function __construct(
-        private readonly SupportTicketService $tickets,
+        private readonly QuerySupportTicketsAction $ticketQueries,
         private readonly AuditLogger $audit,
     ) {}
 
-    /**
-     * @param  array<string, mixed>  $validated
-     */
     public function execute(
         Business $business,
         User $actor,
-        array $validated,
+        StoreSupportTicketData $data,
         ?string $ipAddress = null,
     ): SupportTicket {
-        $ticket = DB::transaction(function () use ($business, $actor, $validated): SupportTicket {
-            $ticketNumber = $this->tickets->generateTicketNumber();
+        $ticket = DB::transaction(function () use ($business, $actor, $data): SupportTicket {
+            $ticketNumber = $this->ticketQueries->generateTicketNumber();
             $now = now();
 
             $ticket = SupportTicket::create([
                 'business_id' => $business->id,
                 'user_id' => $actor->id,
                 'ticket_number' => $ticketNumber,
-                'subject' => $validated['subject'],
-                'category' => $validated['category'] ?? 'general',
-                'priority' => $validated['priority'] ?? 'normal',
+                'subject' => $data->subject,
+                'category' => $data->category,
+                'priority' => $data->priority,
                 'status' => 'open',
                 'last_reply_at' => $now,
             ]);
@@ -45,7 +42,7 @@ class CreateSupportTicketAction
                 'support_ticket_id' => $ticket->id,
                 'user_id' => $actor->id,
                 'is_admin_reply' => false,
-                'message' => $validated['message'],
+                'message' => $data->message,
             ]);
 
             return $ticket;
@@ -57,6 +54,6 @@ class CreateSupportTicketAction
             'category' => $ticket->category,
         ], $ipAddress);
 
-        return $this->tickets->loadDetails($ticket);
+        return $this->ticketQueries->loadDetails($ticket);
     }
 }

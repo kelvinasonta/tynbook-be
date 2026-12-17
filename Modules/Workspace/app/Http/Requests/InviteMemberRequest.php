@@ -18,7 +18,9 @@ class InviteMemberRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255'],
+            'first_name' => ['required_without:name', 'nullable', 'string', 'max:120'],
+            'last_name' => ['required_without:name', 'nullable', 'string', 'max:120'],
+            'name' => ['required_without:first_name', 'nullable', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255'],
             'role' => ['required', 'string', 'max:80'],
         ];

@@ -2,46 +2,42 @@
 
 namespace Modules\Auth\Actions;
 
-use Modules\Auth\Data\VerifyEmailData;
-use Modules\Auth\Models\User;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
+use Modules\Auth\Data\VerifyEmailData;
+use Modules\Auth\Exceptions\ExpiredVerificationCodeException;
+use Modules\Auth\Exceptions\InvalidEmailVerificationRequestException;
+use Modules\Auth\Exceptions\InvalidVerificationCodeException;
+use Modules\Auth\Exceptions\TooManyVerificationAttemptsException;
+use Modules\Auth\Models\User;
+use Modules\Shared\Services\CacheService;
 
 class VerifyEmailAction
 {
     private const MAX_ATTEMPTS = 5;
 
-    public function __construct(private readonly SendEmailVerificationAction $sendAction) {}
+    public function __construct(
+        private readonly SendEmailVerificationAction $sendAction,
+        private readonly CacheService $cache,
+    ) {}
 
     public function execute(VerifyEmailData $data): User
     {
-        $user = User::whereRaw('LOWER(email) = ?', [$data->email])->first();
+        $user = User::where('email', $data->email)->first();
 
-        if (! $user) {
-            throw ValidationException::withMessages([
-                'email' => ['We could not verify this email address.'],
-            ]);
-        }
-
-        if ($user->hasVerifiedEmail()) {
-            return $user;
+        if (! $user || $user->hasVerifiedEmail()) {
+            throw new InvalidEmailVerificationRequestException();
         }
 
         $key = $this->sendAction->cacheKey($user->id);
-        $payload = Cache::get($key);
+        $payload = $this->cache->get($key);
 
         if (! is_array($payload) || ($payload['expires_at'] ?? 0) < now()->timestamp) {
-            throw ValidationException::withMessages([
-                'code' => ['Verification code has expired. Please request a new one.'],
-            ]);
+            throw new ExpiredVerificationCodeException();
         }
 
         if (($payload['attempts'] ?? 0) >= self::MAX_ATTEMPTS) {
-            Cache::forget($key);
-            throw ValidationException::withMessages([
-                'code' => ['Too many invalid attempts. Please request a new verification code.'],
-            ]);
+            $this->cache->forget($key);
+            throw new TooManyVerificationAttemptsException();
         }
 
         $tokenMatches = $data->token !== null
@@ -55,15 +51,13 @@ class VerifyEmailAction
         if (! $tokenMatches && ! $codeMatches) {
             $payload['attempts'] = (int) ($payload['attempts'] ?? 0) + 1;
             $ttlSeconds = max(1, (int) ($payload['expires_at'] - now()->timestamp));
-            Cache::put($key, $payload, $ttlSeconds);
+            $this->cache->put($key, $payload, $ttlSeconds);
 
-            throw ValidationException::withMessages([
-                'code' => ['The verification code or link is invalid.'],
-            ]);
+            throw new InvalidVerificationCodeException();
         }
 
         $user->markEmailAsVerified();
-        Cache::forget($key);
+        $this->cache->forget($key);
 
         return $user->fresh();
     }

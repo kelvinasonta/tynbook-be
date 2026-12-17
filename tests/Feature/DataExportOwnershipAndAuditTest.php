@@ -31,6 +31,7 @@ class DataExportOwnershipAndAuditTest extends TestCase
         ])->assertCreated();
 
         $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $owner->markEmailAsVerified();
         $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
         Sanctum::actingAs($owner);
 
@@ -143,6 +144,7 @@ class DataExportOwnershipAndAuditTest extends TestCase
         ])->assertCreated();
 
         $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $owner->markEmailAsVerified();
         $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
         $owner->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();
         $business->forceFill([
@@ -257,6 +259,7 @@ class DataExportOwnershipAndAuditTest extends TestCase
         ])->assertCreated();
 
         $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $owner->markEmailAsVerified();
         $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
         $businessId = $business->id;
         Sanctum::actingAs($owner);

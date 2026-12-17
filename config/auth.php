@@ -114,4 +114,8 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    'verification_ttl_minutes' => (int) env('AUTH_VERIFICATION_TTL_MINUTES', 30),
+
+    'verification_resend_cooldown_minutes' => (int) env('AUTH_VERIFICATION_RESEND_COOLDOWN_MINUTES', 15),
+
 ];

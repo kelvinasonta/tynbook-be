@@ -3,6 +3,7 @@
 namespace Modules\Auth\Services;
 
 use Modules\Auth\Actions\LoginAction;
+use Modules\Auth\Actions\SetActiveBusinessAction;
 use Modules\Auth\Data\LoginData;
 use Modules\Shared\Data\RequestContextData;
 use Modules\Shared\Services\AuditLogger;
@@ -14,6 +15,7 @@ class LoginService
 {
     public function __construct(
         private readonly LoginAction $loginAction,
+        private readonly SetActiveBusinessAction $setActiveBusiness,
         private readonly AuditLogger $auditLogger,
         private readonly FeatureFlagService $featureFlags,
     ) {}
@@ -25,7 +27,7 @@ class LoginService
         $active = $user->activeBusiness();
 
         if ($active && $user->active_business_id === null) {
-            $user->forceFill(['active_business_id' => $active->id])->save();
+            $this->setActiveBusiness->execute($user, $active);
         }
 
         if ($active && $active->status === 'active') {

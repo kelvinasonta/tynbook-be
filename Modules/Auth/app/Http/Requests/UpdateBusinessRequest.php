@@ -34,6 +34,8 @@ class UpdateBusinessRequest extends FormRequest
             'account_number' => ['nullable', 'string', 'max:20'],
             'account_name' => ['nullable', 'string', 'max:255'],
             'paystack_payment_link' => ['nullable', 'url', 'max:500'],
+            'paystack_secret_key' => ['nullable', 'string', 'max:500'],
+            'clear_paystack_secret_key' => ['nullable', 'boolean'],
             'default_vat_rate' => ['required', 'numeric', 'min:0', 'max:100'],
             'vat_registered' => ['nullable', 'boolean'],
             'default_wht_rate' => ['required', 'numeric', 'min:0', 'max:100'],

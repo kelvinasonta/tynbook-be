@@ -315,18 +315,18 @@ class EmailSystemController extends Controller
             'amount' => '₦150,000.00',
             'due_date' => now()->addDays(14)->format('d M Y'),
             'days_overdue' => 5,
-            'payment_link' => 'https://collect.ng/i/sample-token',
-            'receipt_link' => 'https://collect.ng/r/sample-token',
+            'payment_link' => 'https://tynbook.ng/i/sample-token',
+            'receipt_link' => 'https://tynbook.ng/r/sample-token',
             'custom_message' => 'Thank you for your continued partnership.',
             'invitee_name' => 'Chidi Nwosu',
             'inviter_name' => $userName,
             'role_name' => 'Accountant',
-            'accept_url' => 'https://collect.ng/accept-invitation/sample',
+            'accept_url' => 'https://tynbook.ng/accept-invitation/sample',
             'expires_at' => now()->addDays(7)->format('d M Y'),
             'user_name' => $userName,
             'code' => '482910',
-            'verify_url' => 'https://collect.ng/verify',
-            'reset_url' => 'https://collect.ng/reset',
+            'verify_url' => 'https://tynbook.ng/verify',
+            'reset_url' => 'https://tynbook.ng/reset',
         ];
     }
 }

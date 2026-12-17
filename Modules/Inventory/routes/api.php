@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\Inventory\Http\Controllers\CatalogItemController;
 use Modules\Inventory\Http\Controllers\InventoryController;
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // Products & Services Catalog
     Route::get('/catalog-items', [CatalogItemController::class, 'index']);
     Route::post('/catalog-items', [CatalogItemController::class, 'store']);

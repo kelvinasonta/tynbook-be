@@ -12,8 +12,9 @@ use Modules\Auth\Http\Resources\UserResource;
 use Modules\Shared\Data\RequestContextData;
 use Modules\Shared\Exceptions\FeatureDisabledException;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
-use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\CacheService;
 use Modules\Shared\Services\FeatureFlagService;
+use Modules\Auth\Exceptions\TwoFactorRequired;
 use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Services\RoleService;
 
@@ -31,11 +32,12 @@ class LoginController extends Controller
         LoginRequest $request,
         RoleService $roleService,
         FeatureFlagService $featureFlags,
+        CacheService $cache,
     ): JsonResponse {
         // Feature Flag
-        // if (! $featureFlags->isEnabled('auth_login')) {
-        //     throw new FeatureDisabledException('Login is temporarily disabled.');
-        // }
+        if (! $featureFlags->isEnabled('auth_login')) {
+            throw new FeatureDisabledException('Login is temporarily disabled.');
+        }
 
         $data = LoginData::fromRequest($request->validated());
 
@@ -45,6 +47,12 @@ class LoginController extends Controller
 
         $user = $result['user'];
         $active = $result['business'];
+
+        if ($user->hasTwoFactorEnabled()) {
+            throw new TwoFactorRequired(meta: [
+                'two_factor_token' => TwoFactorController::issueChallengeToken($user, $cache),
+            ]);
+        }
 
         return response()->json([
             'token' => $this->authService->issueToken($user, $context),

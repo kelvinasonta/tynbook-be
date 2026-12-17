@@ -452,7 +452,7 @@ class AdminPlatformController extends Controller
 
         $items = PlatformSetting::orderBy('key')->get();
         $map = $items->mapWithKeys(fn (PlatformSetting $s) => [$s->key => $s->value])->all();
-        $maintenance = $map['maintenance_mode'] ?? ['enabled' => false, 'message' => 'CollectNG Business OS is undergoing scheduled maintenance. Please try again shortly.'];
+        $maintenance = $map['maintenance_mode'] ?? ['enabled' => false, 'message' => 'TynBook Business OS is undergoing scheduled maintenance. Please try again shortly.'];
 
         $gateways = app(\Modules\Payments\Services\PaymentGatewayManager::class);
 
@@ -463,7 +463,7 @@ class AdminPlatformController extends Controller
             'payment_providers' => $gateways->availableProviders(),
             'maintenance_mode' => [
                 'enabled' => (bool) ($maintenance['enabled'] ?? false),
-                'message' => (string) ($maintenance['message'] ?? 'CollectNG Business OS is undergoing scheduled maintenance. Please try again shortly.'),
+                'message' => (string) ($maintenance['message'] ?? 'TynBook Business OS is undergoing scheduled maintenance. Please try again shortly.'),
             ],
         ]);
     }
@@ -530,7 +530,7 @@ class AdminPlatformController extends Controller
             : ! $currentEnabled;
 
         $message = $validated['message']
-            ?? ($existing?->value['message'] ?? 'CollectNG Business OS is undergoing scheduled maintenance. Please try again shortly.');
+            ?? ($existing?->value['message'] ?? 'TynBook Business OS is undergoing scheduled maintenance. Please try again shortly.');
 
         $setting = PlatformSetting::updateOrCreate(
             ['key' => 'maintenance_mode'],

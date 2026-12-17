@@ -2,13 +2,16 @@
 
 namespace Modules\Subscription\Actions;
 
-use Modules\Workspace\Models\Business;
-use Modules\Auth\Models\User;
-use Modules\Shared\Services\AuditLogger;
-use Modules\Subscription\Services\EntitlementService;
-use Modules\Payments\Services\PaystackService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Modules\Auth\Models\User;
+use Modules\Payments\Services\PaymentGatewayManager;
+use Modules\Payments\Services\PaystackService;
+use Modules\Shared\Services\AuditLogger;
+use Modules\Subscription\Data\DowngradeSubscriptionData;
+use Modules\Subscription\Services\EntitlementService;
+use Modules\Workspace\Http\Resources\BusinessResource;
+use Modules\Workspace\Models\Business;
 use RuntimeException;
 
 class DowngradeSubscriptionAction
@@ -22,17 +25,15 @@ class DowngradeSubscriptionAction
 
     public function __construct(
         private readonly PaystackService $paystack,
+        private readonly PaymentGatewayManager $gateways,
         private readonly EntitlementService $entitlements,
         private readonly AuditLogger $audit,
     ) {}
 
-    /**
-     * @param  array<string, mixed>  $validated
-     */
-    public function execute(Business $business, User $actor, array $validated, ?string $ipAddress = null): JsonResponse
+    public function execute(Business $business, User $actor, DowngradeSubscriptionData $data, ?string $ipAddress = null): JsonResponse
     {
         $currentPlan = $this->entitlements->resolveEffectivePlanId($business);
-        $targetPlan = $this->entitlements->normalizePlanId((string) $validated['plan']);
+        $targetPlan = $this->entitlements->normalizePlanId($data->plan);
 
         if ((self::PLAN_RANKS[$targetPlan] ?? 0) >= (self::PLAN_RANKS[$currentPlan] ?? 0)) {
             return response()->json([
@@ -40,15 +41,13 @@ class DowngradeSubscriptionAction
             ], 422);
         }
 
-        $immediate = array_key_exists('immediate', $validated)
-            ? (bool) $validated['immediate']
-            : ! $this->paystack->isConfigured();
+        $immediate = $data->immediate ?? ! $this->paystack->isConfigured();
 
         if ($targetPlan === 'starter') {
             try {
                 $updatedBusiness = $this->paystack->cancelSubscription($business, 'starter', $immediate);
             } catch (RuntimeException $e) {
-                return response()->json(['message' => $e->getMessage()], 502);
+                return response()->json(['message' => $this->gateways->redactError($e->getMessage())], 502);
             }
         } else {
             try {
@@ -91,7 +90,7 @@ class DowngradeSubscriptionAction
                     return $locked->fresh();
                 });
             } catch (RuntimeException $e) {
-                return response()->json(['message' => $e->getMessage()], 502);
+                return response()->json(['message' => $this->gateways->redactError($e->getMessage())], 502);
             }
         }
 
@@ -99,12 +98,12 @@ class DowngradeSubscriptionAction
             'from' => $currentPlan,
             'to' => $targetPlan,
             'immediate' => $immediate,
-            'reason' => $validated['reason'] ?? null,
+            'reason' => $data->reason,
         ], $ipAddress);
 
         return response()->json([
             'status' => $immediate ? 'downgraded' : 'downgrade_scheduled',
-            'business' => $updatedBusiness,
+            'business' => new BusinessResource($updatedBusiness),
             'usage' => $this->entitlements->usageSummary($updatedBusiness),
         ]);
     }

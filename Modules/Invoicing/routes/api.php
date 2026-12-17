@@ -18,8 +18,10 @@ Route::middleware(['throttle:60,1'])->group(function (): void {
 
 Route::post('/public/invoices/{token}/transfer-proof', [PublicInvoiceController::class, 'submitTransferProof'])
     ->middleware('throttle:10,1');
+Route::post('/public/invoices/{token}/checkout', [PublicInvoiceController::class, 'initializeCheckout'])
+    ->middleware('throttle:15,1');
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // Products & Services Catalog (used by Invoices & Quotes)
     Route::get('/catalog-items', [CatalogItemController::class, 'index']);
     Route::post('/catalog-items', [CatalogItemController::class, 'store']);

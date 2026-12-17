@@ -18,6 +18,10 @@ class EnterpriseWmsTest extends TestCase
      */
     private function bootEnterpriseTenant(string $suffix): array
     {
+        if (! \Nwidart\Modules\Facades\Module::isEnabled('Inventory')) {
+            $this->markTestSkipped('Inventory module is disabled for MVP.');
+        }
+
         $res = $this->postJson('/api/auth/register', [
             'name' => "Owner {$suffix}",
             'email' => "wms-{$suffix}@example.com",
@@ -26,6 +30,7 @@ class EnterpriseWmsTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         $business = Business::where('uuid', $res->json('business.id'))->firstOrFail();
         $user->forceFill(['plan' => 'scale'])->save();
         $business->update(['plan' => 'scale', 'trial_ends_at' => now()->addDays(14)]);

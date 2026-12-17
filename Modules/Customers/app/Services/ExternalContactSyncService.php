@@ -2,21 +2,28 @@
 
 namespace Modules\Customers\Services;
 
-use Modules\Workspace\Models\Business;
-use Modules\Customers\Models\Customer;
-use Modules\Auth\Models\User;
-use Modules\Shared\Services\AuditLogger;
-use Modules\Shared\Support\SecurityHelpers;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Modules\Auth\Models\User;
+use Modules\Customers\Actions\SyncExternalContactsAction;
+use Modules\Shared\Support\SecurityHelpers;
+use Modules\Subscription\Services\EntitlementService;
+use Modules\Workspace\Models\Business;
 
 class ExternalContactSyncService
 {
     private const ALLOWED_PROVIDERS = ['google', 'microsoft'];
 
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly SyncExternalContactsAction $syncAction,
+        private readonly EntitlementService $entitlements,
+    ) {}
+
+    public function canImportMore(Business $business): bool
+    {
+        return $this->entitlements->canCreateCustomer($business);
+    }
 
     /**
      * @return array{google: bool, microsoft: bool}
@@ -118,8 +125,8 @@ class ExternalContactSyncService
             return ['redirect_url' => $this->buildFrontendRedirect($frontendUrl, ['import_error' => $this->missingConfigMessage($provider)])];
         }
 
-        $business = Business::find($statePayload['business_id'] ?? null);
-        $user = User::find($statePayload['user_id'] ?? null);
+        $business = $this->syncAction->findBusiness(isset($statePayload['business_id']) ? (int) $statePayload['business_id'] : null);
+        $user = $this->syncAction->findUser(isset($statePayload['user_id']) ? (int) $statePayload['user_id'] : null);
         if (! $business || ! $user) {
             return ['redirect_url' => $this->buildFrontendRedirect($frontendUrl, ['import_error' => 'Workspace session could not be resolved.'])];
         }
@@ -137,7 +144,7 @@ class ExternalContactSyncService
             return ['redirect_url' => $this->buildFrontendRedirect($frontendUrl, ['import_error' => 'Unable to fetch contacts from '.ucfirst($provider).'.'])];
         }
 
-        [$imported, $skipped] = $this->persistContacts($business, $user, $contacts, $provider);
+        [$imported, $skipped] = $this->syncAction->execute($business, $user, $contacts, $provider);
 
         return [
             'redirect_url' => $this->buildFrontendRedirect($frontendUrl, [
@@ -276,65 +283,6 @@ class ExternalContactSyncService
         }
 
         return $out;
-    }
-
-    /**
-     * @param  list<array<string, string|null>>  $contacts
-     * @return array{0: int, 1: int}
-     */
-    private function persistContacts(Business $business, User $actor, array $contacts, string $provider): array
-    {
-        $imported = 0;
-        $skipped = 0;
-
-        DB::transaction(function () use ($business, $contacts, &$imported, &$skipped): void {
-            foreach ($contacts as $c) {
-                $phone = (string) ($c['phone'] ?? '');
-                $email = $c['email'] ? strtolower((string) $c['email']) : null;
-
-                $exists = Customer::where('business_id', $business->id)
-                    ->where(function ($q) use ($phone, $email): void {
-                        $q->where('phone', $phone);
-                        if ($email !== null && $email !== '') {
-                            $q->orWhereRaw('LOWER(email) = ?', [$email]);
-                        }
-                    })
-                    ->exists();
-
-                if ($exists) {
-                    $skipped++;
-                    continue;
-                }
-
-                $business->customers()->create([
-                    'customer_type' => $c['company_name'] ? 'business' : 'individual',
-                    'name' => mb_substr((string) $c['name'], 0, 255),
-                    'company_name' => $c['company_name'] ? mb_substr((string) $c['company_name'], 0, 255) : null,
-                    'phone' => mb_substr($phone, 0, 32),
-                    'work_phone' => $c['work_phone'] ? mb_substr((string) $c['work_phone'], 0, 32) : null,
-                    'email' => $email ? mb_substr($email, 0, 255) : null,
-                    'currency' => $business->currency ?: 'NGN',
-                    'department' => $c['department'] ? mb_substr((string) $c['department'], 0, 120) : null,
-                    'designation' => $c['designation'] ? mb_substr((string) $c['designation'], 0, 120) : null,
-                    'address' => $c['address'] ? mb_substr((string) $c['address'], 0, 500) : null,
-                    'credit_limit_kobo' => 0,
-                    'payment_terms_days' => 14,
-                    'portal_enabled' => true,
-                ]);
-
-                $imported++;
-            }
-        });
-
-        if ($imported > 0) {
-            $this->audit->log($business, $actor, 'customer.imported_oauth', null, [
-                'provider' => $provider,
-                'imported_count' => $imported,
-                'skipped_count' => $skipped,
-            ]);
-        }
-
-        return [$imported, $skipped];
     }
 
     /**

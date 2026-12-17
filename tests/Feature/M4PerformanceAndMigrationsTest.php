@@ -239,7 +239,7 @@ class M4PerformanceAndMigrationsTest extends TestCase
 
         $admin = User::factory()->create([
             'name' => 'Platform Admin',
-            'email' => 'admin@collectng.ng',
+            'email' => 'admin@tynbook.ng',
             'is_super_admin' => true,
         ]);
         $owner = User::factory()->create([
@@ -383,10 +383,14 @@ class M4PerformanceAndMigrationsTest extends TestCase
         $this->getJson('/api/invoices?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'invoices');
         $this->getJson('/api/quotes?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'quotes');
         $this->getJson('/api/payments?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'payments');
-        $this->getJson('/api/crm/leads?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'leads');
-        $this->getJson('/api/crm/deals?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'deals');
-        $this->getJson('/api/inventory/suppliers?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'suppliers');
-        $this->getJson('/api/inventory/items?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'items');
+        if (\Nwidart\Modules\Facades\Module::isEnabled('Crm')) {
+            $this->getJson('/api/crm/leads?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'leads');
+            $this->getJson('/api/crm/deals?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'deals');
+        }
+        if (\Nwidart\Modules\Facades\Module::isEnabled('Inventory')) {
+            $this->getJson('/api/inventory/suppliers?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'suppliers');
+            $this->getJson('/api/inventory/items?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'items');
+        }
         $this->getJson('/api/documents?search=%25', $orgHeaders)->assertOk()->assertJsonCount(0, 'documents');
 
         $tenancy->runForBusiness($business, function (): void {

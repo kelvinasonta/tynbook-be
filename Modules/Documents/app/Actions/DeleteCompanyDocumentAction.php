@@ -23,10 +23,15 @@ class DeleteCompanyDocumentAction
         $document = CompanyDocument::findOrFail($documentId);
         $expectedPrefix = "tenants/{$business->id}/documents/";
 
-        if (! empty($document->storage_path)
-            && str_starts_with($document->storage_path, $expectedPrefix)
-            && Storage::disk((string) config('filesystems.private_disk', 's3'))->exists($document->storage_path)) {
-            Storage::disk((string) config('filesystems.private_disk', 's3'))->delete($document->storage_path);
+        abort_if(
+            empty($document->storage_path) || ! str_starts_with($document->storage_path, $expectedPrefix),
+            404,
+            'Document file not found in private vault storage.'
+        );
+
+        $disk = Storage::disk((string) config('filesystems.private_disk', 's3'));
+        if ($disk->exists($document->storage_path)) {
+            $disk->delete($document->storage_path);
         }
 
         $meta = [

@@ -189,15 +189,21 @@ class FinanceOsController extends Controller
             403,
             'This draft belongs to another team member.'
         );
+        $expectedPrefix = "tenants/{$business->id}/expense-attachments/";
         abort_if(
-            ! $expense->attachment_path || ! Storage::disk((string) config('filesystems.private_disk', 's3'))->exists($expense->attachment_path),
+            ! $expense->attachment_path
+            || ! str_starts_with($expense->attachment_path, $expectedPrefix)
+            || ! Storage::disk((string) config('filesystems.private_disk', 's3'))->exists($expense->attachment_path),
             404,
             'Attachment not found.'
         );
 
+        $downloadName = str_replace(['"', "\r", "\n", '\\', '/'], '_', $expense->attachment_name ?: "{$expense->expense_number}.pdf");
+
         return Storage::disk((string) config('filesystems.private_disk', 's3'))->download(
             $expense->attachment_path,
-            $expense->attachment_name ?: "{$expense->expense_number}.pdf"
+            $downloadName,
+            ['X-Content-Type-Options' => 'nosniff']
         );
     }
 

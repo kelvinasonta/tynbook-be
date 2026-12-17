@@ -33,7 +33,7 @@ class DataExportService
     public function exportCustomersCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.customers_csv', null, ['format' => $format], $ip);
-        $base = "collectng-customers-{$business->id}-".now()->format('Y-m-d');
+        $base = "tynbook-customers-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Customers', $format, fn ($fp) => $this->writeCustomersCsv($fp, $business));
     }
@@ -41,7 +41,7 @@ class DataExportService
     public function exportInvoicesCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.invoices_csv', null, ['format' => $format], $ip);
-        $base = "collectng-invoices-{$business->id}-".now()->format('Y-m-d');
+        $base = "tynbook-invoices-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Invoices', $format, fn ($fp) => $this->writeInvoicesCsv($fp, $business));
     }
@@ -49,7 +49,7 @@ class DataExportService
     public function exportTransactionsCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.transactions_csv', null, ['format' => $format], $ip);
-        $base = "collectng-transactions-{$business->id}-".now()->format('Y-m-d');
+        $base = "tynbook-transactions-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Transactions', $format, fn ($fp) => $this->writeTransactionsCsv($fp, $business));
     }
@@ -57,7 +57,7 @@ class DataExportService
     public function exportExpensesCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.expenses_csv', null, ['format' => $format], $ip);
-        $base = "collectng-expenses-{$business->id}-".now()->format('Y-m-d');
+        $base = "tynbook-expenses-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Expenses', $format, fn ($fp) => $this->writeExpensesCsv($fp, $business));
     }
@@ -65,14 +65,14 @@ class DataExportService
     public function exportFinancialReportCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.financial_report_csv', null, ['format' => $format], $ip);
-        $base = "collectng-financial-statement-{$business->id}-".now()->format('Y-m-d');
+        $base = "tynbook-financial-statement-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Financial Statement', $format, fn ($fp) => $this->writeFinancialReportCsv($fp, $business));
     }
 
     public function exportDocumentsZip(Business $business, User $actor, ?string $ip): BinaryFileResponse
     {
-        $baseTmp = tempnam(sys_get_temp_dir(), 'collectng_docs_');
+        $baseTmp = tempnam(sys_get_temp_dir(), 'tynbook_docs_');
         abort_if($baseTmp === false, 500, 'Unable to create document archive.');
         $tmpZip = $baseTmp.'.zip';
         @unlink($baseTmp);
@@ -135,7 +135,7 @@ class DataExportService
             'files_packaged' => $added,
         ], $ip);
 
-        $downloadName = "collectng-company-documents-{$business->id}-".now()->format('Y-m-d').'.zip';
+        $downloadName = "tynbook-company-documents-{$business->id}-".now()->format('Y-m-d').'.zip';
 
         return response()
             ->download($tmpZip, $downloadName, [
@@ -147,7 +147,7 @@ class DataExportService
 
     public function exportFullArchiveZip(Business $business, User $user, ?string $ip): BinaryFileResponse
     {
-        $baseTmp = tempnam(sys_get_temp_dir(), 'collectng_full_');
+        $baseTmp = tempnam(sys_get_temp_dir(), 'tynbook_full_');
         abort_if($baseTmp === false, 500, 'Unable to create full export archive.');
         $tmpZip = $baseTmp.'.zip';
         @unlink($baseTmp);
@@ -231,7 +231,7 @@ class DataExportService
         }
 
         $readme = implode("\n", [
-            'CollectNG Business OS — Complete Organization Data Export',
+            'TynBook Business OS — Complete Organization Data Export',
             '==========================================================',
             "Organization: {$business->name} (ID: {$business->id})",
             'Currency: '.($business->currency ?: 'NGN'),
@@ -254,7 +254,7 @@ class DataExportService
             'tenant_tables_count' => count($tenantSnapshot),
         ], $ip);
 
-        $downloadName = "collectng-full-export-{$business->id}-".now()->format('Y-m-d').'.zip';
+        $downloadName = "tynbook-full-export-{$business->id}-".now()->format('Y-m-d').'.zip';
 
         return response()
             ->download($tmpZip, $downloadName, [
@@ -565,7 +565,7 @@ class DataExportService
         $grossCashInKobo = $collectedPaymentsKobo + $otherIncomeKobo;
         $netCashflowKobo = $grossCashInKobo - $expensesTotalKobo;
 
-        fputcsv($fp, ['CollectNG Financial Statement Summary', $business->name, now()->toDateString(), $currency]);
+        fputcsv($fp, ['TynBook Financial Statement Summary', $business->name, now()->toDateString(), $currency]);
         fputcsv($fp, ['Metric', 'Amount', 'Currency']);
         fputcsv($fp, ['Total Invoiced Revenue (Net Payable)', number_format($invoicedTotalKobo / 100, 2, '.', ''), $currency]);
         fputcsv($fp, ['Confirmed Invoice Collections', number_format($collectedPaymentsKobo / 100, 2, '.', ''), $currency]);

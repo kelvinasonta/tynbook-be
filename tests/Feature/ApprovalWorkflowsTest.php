@@ -24,7 +24,10 @@ class ApprovalWorkflowsTest extends TestCase
             'role' => $role,
         ])->assertCreated();
 
-        return User::where('email', $email)->firstOrFail();
+        $invited = User::where('email', $email)->firstOrFail();
+        $invited->markEmailAsVerified();
+
+        return $invited;
     }
 
     public function test_sales_creates_manager_reviews_owner_approves_finance_records_payment_customer_gets_receipt(): void
@@ -37,6 +40,7 @@ class ApprovalWorkflowsTest extends TestCase
         ])->assertCreated();
 
         $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $owner->markEmailAsVerified();
         $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
         $owner->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();
         $business->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();
@@ -168,6 +172,7 @@ class ApprovalWorkflowsTest extends TestCase
         ])->assertCreated();
 
         $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $owner->markEmailAsVerified();
         $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
         $owner->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();
         $business->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();

@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use Modules\Workspace\Http\Requests\PurgeOrganizationRequest;
 use Modules\Workspace\Http\Requests\RequestClosureRequest;
 use Modules\Workspace\Http\Requests\UpdateRetentionRequest;
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Models\Business;
 use Modules\Workspace\Services\DataOwnershipService;
 use Illuminate\Http\JsonResponse;
@@ -46,7 +47,7 @@ class DataOwnershipController extends Controller
 
         return response()->json([
             'audit_retention_days' => $fresh->audit_retention_days,
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
         ]);
     }
 
@@ -58,7 +59,7 @@ class DataOwnershipController extends Controller
         $fresh = $action->execute($business, $request->user(), $request->validated(), $request->ip());
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organizations' => $this->userOrganizationsPayload($request->user(), $fresh),
             'message' => 'Account closure scheduled for 30 days from today. You may export data or cancel closure at any time before then.',
         ]);
@@ -72,7 +73,7 @@ class DataOwnershipController extends Controller
         $fresh = $action->execute($business, $request->user(), $request->ip());
 
         return response()->json([
-            'business' => $fresh,
+            'business' => new BusinessResource($fresh),
             'organizations' => $this->userOrganizationsPayload($request->user(), $fresh),
             'message' => 'Scheduled account closure has been cancelled and workspace restored to active.',
         ]);

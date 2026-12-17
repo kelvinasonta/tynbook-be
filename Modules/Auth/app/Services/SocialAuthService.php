@@ -5,13 +5,13 @@ namespace Modules\Auth\Services;
 use Modules\Auth\Actions\FindOrCreateSocialUserAction;
 use Modules\Workspace\Models\Business;
 use Modules\Auth\Models\User;
+use Modules\Shared\Services\CacheService;
 use Modules\Shared\Services\PermissionCatalog;
 use Modules\Workspace\Services\RoleService;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Socialite\Facades\Socialite;
@@ -25,6 +25,7 @@ class SocialAuthService
         private readonly FindOrCreateSocialUserAction $findOrCreateUser,
         private readonly TenantDatabaseManager $tenancy,
         private readonly RoleService $roleService,
+        private readonly CacheService $cache,
     ) {}
 
     /**
@@ -52,7 +53,6 @@ class SocialAuthService
 
         if (! $this->isConfigured($provider)) {
             $label = $provider === 'google' ? 'Google' : 'GitHub';
-            $envPrefix = strtoupper($provider);
             $message = "{$label} sign-in is unavailable";
 
             if ($request->expectsJson()) {
@@ -63,7 +63,7 @@ class SocialAuthService
         }
 
         $state = Str::random(48);
-        Cache::put("oauth_state:{$state}", [
+        $this->cache->put("oauth_state:{$state}", [
             'provider' => $provider,
             'mode' => $mode,
             'app_redirect' => $appRedirect,
@@ -81,7 +81,7 @@ class SocialAuthService
     {
         $provider = strtolower(trim($provider));
         $state = (string) $request->query('state', '');
-        $statePayload = $state !== '' ? Cache::pull("oauth_state:{$state}") : null;
+        $statePayload = $state !== '' ? $this->cache->pull("oauth_state:{$state}") : null;
         $mode = is_array($statePayload) && ($statePayload['mode'] ?? 'login') === 'register'
             ? 'register'
             : 'login';
@@ -127,10 +127,14 @@ class SocialAuthService
         }
 
         $raw = method_exists($socialUser, 'getRaw') ? $socialUser->getRaw() : [];
-        if (is_array($raw)) {
+        if (is_array($raw) && $raw !== []) {
             $explicitUnverified = ($raw['email_verified'] ?? null) === false
                 || ($raw['verified_email'] ?? null) === false;
-            if ($explicitUnverified) {
+            $googleMissingVerified = $provider === 'google'
+                && ($raw['email_verified'] ?? null) !== true
+                && ($raw['verified_email'] ?? null) !== true;
+
+            if ($explicitUnverified || $googleMissingVerified) {
                 return $this->errorRedirect(
                     'Please verify your email address with ' . ucfirst($provider) . ' before signing in.',
                     $mode,
@@ -139,13 +143,17 @@ class SocialAuthService
             }
         }
 
-        [$user, $createdBusiness, $isNewUser] = $this->findOrCreateUser->execute(
-            $provider,
-            $providerId,
-            $email,
-            $name,
-            $avatarUrl,
-        );
+        try {
+            [$user, $createdBusiness, $isNewUser] = $this->findOrCreateUser->execute(
+                $provider,
+                $providerId,
+                $email,
+                $name,
+                $avatarUrl,
+            );
+        } catch (\DomainException $e) {
+            return $this->errorRedirect($e->getMessage(), $mode, $appRedirect);
+        }
 
         if ($user->is_suspended) {
             return $this->errorRedirect('Your platform account has been suspended.', $mode, $appRedirect);
@@ -156,7 +164,7 @@ class SocialAuthService
         } else {
             $active = $user->activeBusiness();
             if ($active && $user->active_business_id === null) {
-                $user->forceFill(['active_business_id' => $active->id])->save();
+                app(\Modules\Auth\Actions\SetActiveBusinessAction::class)->execute($user, $active);
             }
             if ($active && $active->status === 'active') {
                 $this->tenancy->ensureProvisioned($active);
@@ -166,7 +174,7 @@ class SocialAuthService
         $plainTextToken = $user->createToken('spa-token')->plainTextToken;
         $exchangeCode = Str::random(48);
 
-        Cache::put("oauth_exchange:{$exchangeCode}", [
+        $this->cache->put("oauth_exchange:{$exchangeCode}", [
             'token' => $plainTextToken,
             'is_new_user' => $isNewUser,
         ], now()->addMinutes(2));
@@ -185,7 +193,7 @@ class SocialAuthService
      */
     public function exchange(string $code): array|JsonResponse
     {
-        $payload = Cache::pull('oauth_exchange:' . $code);
+        $payload = $this->cache->pull('oauth_exchange:' . $code);
         if (! is_array($payload) || empty($payload['token'])) {
             return response()->json([
                 'message' => 'Your social sign-in session expired or was already used. Please try again.',
@@ -203,7 +211,7 @@ class SocialAuthService
         }
 
         if ($user->is_suspended) {
-            $accessToken->delete();
+            app(\Modules\Auth\Actions\RevokeUserSessionsAction::class)->revokeTokenById($user, $accessToken->id);
 
             return response()->json(['message' => 'Your platform account has been suspended.'], 403);
         }
@@ -264,8 +272,17 @@ class SocialAuthService
         }
 
         $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-        if (in_array($scheme, ['collectng', 'exp', 'exps'], true)) {
+        if ($scheme === 'tynbook') {
             return $trimmed;
+        }
+
+        if (in_array($scheme, ['exp', 'exps'], true)) {
+            $host = strtolower((string) ($parts['host'] ?? ''));
+            if (app()->environment('local', 'testing') || in_array($host, ['localhost', '127.0.0.1'], true)) {
+                return $trimmed;
+            }
+
+            return null;
         }
 
         if (! in_array($scheme, ['http', 'https'], true)) {

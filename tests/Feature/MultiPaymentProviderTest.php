@@ -23,6 +23,7 @@ class MultiPaymentProviderTest extends TestCase
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         if ($superAdmin) {
             $user->forceFill(['is_super_admin' => true])->save();
         }
@@ -40,7 +41,7 @@ class MultiPaymentProviderTest extends TestCase
             'services.flutterwave.secret_key' => 'FLWSECK_TEST-flw',
         ]);
 
-        [$admin] = $this->registerUser('admin-gw@collect.ng', 'Admin HQ', true);
+        [$admin] = $this->registerUser('admin-gw@tynbook.ng', 'Admin HQ', true);
         Sanctum::actingAs($admin);
 
         // Default is paystack
@@ -95,7 +96,7 @@ class MultiPaymentProviderTest extends TestCase
             ], 200),
         ]);
 
-        [$user, $business] = $this->registerUser('bachs-user@collect.ng', 'Bachs Client Ltd');
+        [$user, $business] = $this->registerUser('bachs-user@tynbook.ng', 'Bachs Client Ltd');
         Sanctum::actingAs($user);
 
         $checkout = $this->postJson('/api/billing/checkout', ['plan' => 'business'])
@@ -164,7 +165,7 @@ class MultiPaymentProviderTest extends TestCase
             ], 200),
         ]);
 
-        [$user, $business] = $this->registerUser('flw-user@collect.ng', 'Flutterwave Client Ltd');
+        [$user, $business] = $this->registerUser('flw-user@tynbook.ng', 'Flutterwave Client Ltd');
         Sanctum::actingAs($user);
 
         $checkout = $this->postJson('/api/billing/checkout', ['plan' => 'business'])
@@ -199,5 +200,68 @@ class MultiPaymentProviderTest extends TestCase
         $this->postJson('/api/billing/verify', ['reference' => $ref])
             ->assertOk()
             ->assertJsonPath('status', 'already_processed');
+    }
+
+    public function test_flutterwave_webhook_rejects_tampered_amount_and_bachs_rejects_stale_timestamp(): void
+    {
+        config([
+            'services.flutterwave.secret_key' => 'FLWSECK_TEST-secret',
+            'services.flutterwave.webhook_hash' => 'flw_hash_secret_123',
+            'services.flutterwave.base_url' => 'https://api.flutterwave.com/v3',
+            'services.bachs.webhook_secret' => 'whsec_test_bachs_999',
+        ]);
+
+        // Flutterwave server-side verify says 100 NGN, webhook claims 15,000 NGN -> 422
+        Http::fake([
+            'api.flutterwave.com/v3/transactions/verify_by_reference*' => Http::response([
+                'status' => 'success',
+                'data' => [
+                    'status' => 'successful',
+                    'amount' => 100,
+                    'currency' => 'NGN',
+                ],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/webhooks/flutterwave', [
+            'event' => 'charge.completed',
+            'data' => [
+                'tx_ref' => 'SUB-TAMPERED-001',
+                'status' => 'successful',
+                'amount' => 15000,
+                'currency' => 'NGN',
+            ],
+        ], [
+            'verif-hash' => 'flw_hash_secret_123',
+        ])->assertStatus(422);
+
+        // Stale Bachs t=...,v1=... signature (> 300s old) -> 401
+        $body = json_encode([
+            'event' => 'collection.succeeded',
+            'data' => ['reference' => 'BACHS-STALE-001', 'amount' => 10000],
+        ]);
+        $staleTs = (string) (time() - 600);
+        $staleSig = hash_hmac('sha256', "{$staleTs}.{$body}", 'whsec_test_bachs_999');
+
+        $this->call('POST', '/api/webhooks/bachs', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_BACHS_SIGNATURE' => "t={$staleTs},v1={$staleSig}",
+        ], (string) $body)->assertStatus(401);
+    }
+
+    public function test_subscribe_endpoint_cannot_bypass_paid_checkout_when_bachs_is_configured(): void
+    {
+        config([
+            'services.payment_provider' => 'bachs',
+            'services.paystack.secret_key' => '',
+            'services.bachs.secret_key' => 'sk_sandbox_bachs_bypass_guard',
+        ]);
+
+        [$user] = $this->registerUser('bypass-guard@tynbook.ng', 'Bypass Guard Ltd');
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/billing/subscribe', ['plan' => 'enterprise'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Use Bachs checkout to activate paid plans.');
     }
 }

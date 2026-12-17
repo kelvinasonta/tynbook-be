@@ -2,6 +2,7 @@
 
 namespace Modules\Shared\Http\Controllers\Concerns;
 
+use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Models\Business;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ModuleManager;
@@ -135,7 +136,9 @@ trait ResolvesBusiness
         $role = $org->pivot?->role ?? $user->roleInBusiness($org) ?? 'staff';
 
         return [
-            ...$org->toArray(),
+            ...(new BusinessResource($org))->resolve(),
+            'users_count' => $org->users_count ?? null,
+            'invoices_count' => $org->invoices_count ?? null,
             'role' => $role,
             'is_owner' => $org->owner_id === $user->id,
             'is_active' => $activeBusinessId !== null && $org->id === $activeBusinessId,

@@ -8,32 +8,24 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
+use Modules\Workspace\Actions\ManageExportJobsAction;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ExportJobController extends Controller
 {
     use ResolvesBusiness;
 
+    public function __construct(
+        private readonly ManageExportJobsAction $exportJobs,
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeAnyPermission($request, $business, ['customers.export', 'invoices.export', 'reports.export']);
 
-        // Mark any expired ready jobs cleanly before returning
-        ExportJob::where('business_id', $business->id)
-            ->where('status', ExportJob::STATUS_READY)
-            ->whereNotNull('expires_at')
-            ->where('expires_at', '<', now())
-            ->update(['status' => ExportJob::STATUS_EXPIRED]);
-
-        $jobs = ExportJob::where('business_id', $business->id)
-            ->with('user:id,name,email')
-            ->orderByDesc('id')
-            ->limit(25)
-            ->get();
-
         return response()->json([
-            'export_jobs' => $jobs,
+            'export_jobs' => $this->exportJobs->listForBusiness($business),
         ]);
     }
 
@@ -44,7 +36,7 @@ class ExportJobController extends Controller
         $this->authorizeAnyPermission($request, $business, ['customers.export', 'invoices.export', 'reports.export']);
 
         if ($exportJob->expires_at && $exportJob->expires_at->isPast()) {
-            $exportJob->update(['status' => ExportJob::STATUS_EXPIRED]);
+            $this->exportJobs->markExpired($exportJob);
 
             return response()->json(['message' => 'This export has expired. Please generate a new export.'], 410);
         }

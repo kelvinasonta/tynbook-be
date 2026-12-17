@@ -38,7 +38,7 @@ class EmailVerificationMail extends Mailable
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => 'CollectNG',
+                'brandName' => 'TynBook',
             ],
         );
     }

@@ -43,11 +43,14 @@ class InviteMemberAction
 
         $this->teamService->guardRoleEscalation($actor, $business, $roleModel);
 
+        $names = $this->teamService->resolveNames($validated);
         $email = strtolower(trim($validated['email']));
         $user = User::firstOrCreate(
             ['email' => $email],
             [
-                'name' => $validated['name'],
+                'first_name' => $names['first_name'],
+                'last_name' => $names['last_name'],
+                'name' => $names['full_name'],
                 'password' => Str::random(24),
             ]
         );
@@ -69,6 +72,8 @@ class InviteMemberAction
         TeamInvitation::create([
             'business_id' => $business->id,
             'invited_by' => $actor->id,
+            'first_name' => $user->first_name ?? $names['first_name'],
+            'last_name' => $user->last_name ?? $names['last_name'],
             'name' => $user->name,
             'email' => $user->email,
             'role' => $roleModel->slug,

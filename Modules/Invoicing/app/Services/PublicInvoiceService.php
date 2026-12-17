@@ -70,7 +70,7 @@ class PublicInvoiceService
                 'paid_at',
             ])
             ->with([
-                'business:id,uuid,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,vat_registered,einvoice_mode,updated_at',
+                'business:id,uuid,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,preferred_payment_gateway,paystack_public_key,paystack_secret_key,bachs_secret_key,vat_registered,einvoice_mode,updated_at',
                 'customer:id,name,company_name,tin,address',
                 'template',
                 'items',
@@ -91,8 +91,31 @@ class PublicInvoiceService
             $invoice->public_token,
         ]);
 
+        $biz = $invoice->business;
+        $preferredGateway = $biz?->preferred_payment_gateway ?: 'paystack';
+        $hasPaystack = ! empty($biz?->paystack_secret_key);
+        $hasBachs = ! empty($biz?->bachs_secret_key);
+        $activeTenantGateway = null;
+        if ($preferredGateway === 'bachs' && $hasBachs) {
+            $activeTenantGateway = 'bachs';
+        } elseif ($preferredGateway === 'paystack' && $hasPaystack) {
+            $activeTenantGateway = 'paystack';
+        } elseif ($hasBachs) {
+            $activeTenantGateway = 'bachs';
+        } elseif ($hasPaystack) {
+            $activeTenantGateway = 'paystack';
+        }
+
         return [
             'invoice' => $invoice,
+            'online_payment' => [
+                'enabled' => $activeTenantGateway !== null,
+                'provider' => $activeTenantGateway,
+                'available_providers' => array_values(array_filter([
+                    $hasPaystack ? 'paystack' : null,
+                    $hasBachs ? 'bachs' : null,
+                ])),
+            ],
             'authenticity' => [
                 'verified_record' => true,
                 'verification_url' => "{$frontendBase}/i/{$invoice->public_token}",
@@ -105,7 +128,7 @@ class PublicInvoiceService
                 'official_government_clearance' => $invoice->einvoice_status === Invoice::EINVOICE_CLEARED && ! empty($invoice->einvoice_irn),
                 'verification_note' => $invoice->einvoice_irn
                     ? "Issued & cleared with e-invoice reference {$invoice->einvoice_irn}."
-                    : 'Verified CollectNG ledger record. Not yet cleared by an external government MBS portal.',
+                    : 'Verified TynBook ledger record. Not yet cleared by an external government MBS portal.',
             ],
         ];
     }
@@ -116,7 +139,7 @@ class PublicInvoiceService
             ->whereHas('payment', fn ($q) => $q->where('status', Payment::STATUS_CONFIRMED))
             ->with([
                 'business:id,uuid,name,slug,rc_number,tin,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,updated_at',
-                'customer:id,name,company_name,email,phone,tin,address',
+                'customer:id,name,company_name,tin,address',
                 'invoice:id,invoice_number,public_token,issue_date,due_date,net_payable_kobo,paid_kobo,status',
                 'payment:id,amount_kobo,method,status,reference,payer_name,paid_at,verified_at',
                 'template',

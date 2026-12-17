@@ -57,8 +57,8 @@ class DocumentTemplateService
             ['token' => '{{amount_due}}', 'label' => 'Outstanding Balance', 'example' => '₦1,660,500.00'],
             ['token' => '{{due_date}}', 'label' => 'Due Date', 'example' => '15 Dec 2026'],
             ['token' => '{{issue_date}}', 'label' => 'Issue Date', 'example' => '01 Dec 2026'],
-            ['token' => '{{payment_link}}', 'label' => 'Client Payment Link', 'example' => 'https://app.collectng.ng/i/sample'],
-            ['token' => '{{receipt_link}}', 'label' => 'Official Receipt Link', 'example' => 'https://app.collectng.ng/r/sample'],
+            ['token' => '{{payment_link}}', 'label' => 'Client Payment Link', 'example' => 'https://app.tynbook.ng/i/sample'],
+            ['token' => '{{receipt_link}}', 'label' => 'Official Receipt Link', 'example' => 'https://app.tynbook.ng/r/sample'],
             ['token' => '{{bank_name}}', 'label' => 'Payout Bank', 'example' => 'GTBank'],
             ['token' => '{{account_number}}', 'label' => 'NUBAN Account #', 'example' => '0123456789'],
         ];
@@ -98,7 +98,7 @@ class DocumentTemplateService
                 'is_default' => false,
                 'header_text' => 'INVOICE',
                 'payment_instructions' => 'Settle via bank transfer or online link prior to due date.',
-                'footer_text' => 'Generated with CollectNG.',
+                'footer_text' => 'Generated with TynBook.',
             ],
             [
                 'name' => 'Professional Official Receipt',

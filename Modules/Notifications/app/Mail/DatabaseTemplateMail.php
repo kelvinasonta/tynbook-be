@@ -19,7 +19,7 @@ class DatabaseTemplateMail extends Mailable
     public function __construct(
         public readonly string $emailSubject,
         public readonly string $renderedBodyHtml,
-        public readonly string $brandName = 'CollectNG',
+        public readonly string $brandName = 'TynBook',
         public readonly array $customAttachments = [],
     ) {}
 

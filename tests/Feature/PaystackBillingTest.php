@@ -49,6 +49,7 @@ class PaystackBillingTest extends TestCase
     private function configurePaystack(string $secret = 'sk_test_mock'): void
     {
         config([
+            'services.payment_provider' => 'paystack',
             'services.paystack.secret_key' => $secret,
             'services.paystack.public_key' => 'pk_test_mock',
             'services.paystack.base_url' => 'https://api.paystack.co',
@@ -138,7 +139,7 @@ class PaystackBillingTest extends TestCase
 
         $checkoutRes = $this->postJson('/api/billing/checkout', [
             'plan' => 'business',
-            'callback_url' => 'https://app.collectng.test/org/'.$business->uuid.'/billing',
+            'callback_url' => 'https://app.tynbook.test/org/'.$business->uuid.'/billing',
         ])->assertStatus(201);
 
         $reference = $checkoutRes->json('reference');

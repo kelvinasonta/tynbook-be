@@ -135,7 +135,7 @@ class RunRecurringBillsCommand extends Command
             }
         });
 
-        $this->info("CollectNG: Generated {$generatedCount} recurring vendor bill(s).");
+        $this->info("TynBook: Generated {$generatedCount} recurring vendor bill(s).");
 
         return self::SUCCESS;
     }

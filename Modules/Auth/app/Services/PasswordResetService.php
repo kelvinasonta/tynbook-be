@@ -2,108 +2,99 @@
 
 namespace Modules\Auth\Services;
 
-use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
-use Modules\Auth\Models\User;
-use Modules\Notifications\Mail\PasswordChangedMail;
-use Modules\Notifications\Mail\PasswordResetMail;
+use Modules\Auth\Actions\CreatePasswordResetTokenAction;
+use Modules\Auth\Actions\FindUserAction;
+use Modules\Auth\Actions\PasswordResetAttemptAction;
+use Modules\Auth\Actions\ResetUserPasswordAction;
+use Modules\Auth\Actions\ValidatePasswordResetTokenAction;
+use Modules\Auth\Events\ForgotPasswordEvent;
+use Modules\Auth\Events\PasswordChangedEvent;
+use Modules\Shared\Services\RateLimitService;
+use Modules\Shared\Support\DateHelpers;
 use Throwable;
 
 class PasswordResetService
 {
-    public const TOKEN_TTL_MINUTES = 60;
+    public const TOKEN_TTL_MINUTES = ValidatePasswordResetTokenAction::TOKEN_TTL_MINUTES;
+    private const SEND_COOLDOWN_SECONDS = 60;
+    private const MAX_SEND_ATTEMPTS_PER_WINDOW = 3;
+    private const SEND_WINDOW_SECONDS = 900;
 
-    public function sendResetLink(string $email): void
+    public function __construct(
+        private readonly RateLimitService $rateLimiter,
+        private readonly FindUserAction $findUser,
+        private readonly CreatePasswordResetTokenAction $createTokenAction,
+        private readonly ValidatePasswordResetTokenAction $validateTokenAction,
+        private readonly ResetUserPasswordAction $resetUserPasswordAction,
+        private readonly PasswordResetAttemptAction $attemptLogger,
+    ) {}
+
+    public function sendResetLink(string $email, ?string $ipAddress = null, ?string $userAgent = null): void
     {
-        $normalized = strtolower(trim($email));
-        $user = User::query()->whereRaw('LOWER(email) = ?', [$normalized])->first();
+        $emailHash = sha1($email);
 
-        // Silently succeed when email is not found to prevent account enumeration
-        if (! $user) {
+        // Silently drop rapid retries or windowed bursts to protect active tokens and prevent inbox bombing
+        $allowed = $this->rateLimiter->attemptAll([
+            [
+                'key' => $this->rateLimiter->key('password_reset_cooldown', $email),
+                'max' => 1,
+                'decay' => self::SEND_COOLDOWN_SECONDS,
+            ],
+            [
+                'key' => $this->rateLimiter->key('password_reset_send', $email),
+                'max' => self::MAX_SEND_ATTEMPTS_PER_WINDOW,
+                'decay' => self::SEND_WINDOW_SECONDS,
+            ],
+        ]);
+
+        if (! $allowed) {
+            $this->attemptLogger->execute('request', 'rate_limited', $emailHash, $ipAddress, $userAgent);
+
             return;
         }
 
-        $plainToken = Str::random(64);
-        $displayCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $user = $this->findUser->byEmail($email);
+        if (! $user) {
+            $this->attemptLogger->execute('request', 'user_not_found', $emailHash, $ipAddress, $userAgent);
 
-        DB::table('password_reset_tokens')->updateOrInsert(
-            ['email' => strtolower($user->email)],
-            [
-                'token' => Hash::make($plainToken),
-                'created_at' => now(),
-            ]
-        );
+            return;
+        }
 
-        $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:5173'), '/');
-        $resetUrl = $frontendBase.'/reset-password?token='.urlencode($plainToken).'&email='.urlencode($user->email);
+        $tokenPayload = $this->createTokenAction->execute($user);
 
-        Mail::to($user->email)->queue(new PasswordResetMail($user, $displayCode, $resetUrl));
+        try {
+            ForgotPasswordEvent::dispatch($user, $tokenPayload['display_code'], $tokenPayload['reset_url']);
+            $this->attemptLogger->execute('request', 'dispatched', $emailHash, $ipAddress, $userAgent, $user);
+        } catch (Throwable $e) {
+            $this->attemptLogger->execute('request', 'dispatch_failed', $emailHash, $ipAddress, $userAgent, $user, $e->getMessage());
+        }
     }
 
-    public function resetPassword(string $email, string $token, string $newPassword, ?string $ipAddress = null): void
-    {
-        $normalized = strtolower(trim($email));
-        $record = DB::table('password_reset_tokens')
-            ->where('email', $normalized)
-            ->first();
+    public function resetPassword(
+        string $email,
+        string $token,
+        string $newPassword,
+        ?object $context = null,
+    ): void {
+        $ipAddress = $context?->ipAddress ?? null;
+        $userAgent = $context?->userAgent ?? null;
 
-        if (! $record) {
-            throw ValidationException::withMessages([
-                'token' => ['This password reset link is invalid or has already been used.'],
-            ]);
-        }
+        $user = $this->validateTokenAction->execute($email, $token, $newPassword, $ipAddress, $userAgent);
+        $this->resetUserPasswordAction->execute($user, $newPassword, $email);
 
-        $createdAt = Carbon::parse($record->created_at);
-        if ($createdAt->lt(now()->subMinutes(self::TOKEN_TTL_MINUTES))) {
-            DB::table('password_reset_tokens')->where('email', $normalized)->delete();
-
-            throw ValidationException::withMessages([
-                'token' => ['This password reset link has expired. Please request a new one.'],
-            ]);
-        }
-
-        if (! Hash::check($token, (string) $record->token)) {
-            throw ValidationException::withMessages([
-                'token' => ['This password reset link is invalid or has already been used.'],
-            ]);
-        }
-
-        $user = User::query()->whereRaw('LOWER(email) = ?', [$normalized])->first();
-        if (! $user) {
-            DB::table('password_reset_tokens')->where('email', $normalized)->delete();
-
-            throw ValidationException::withMessages([
-                'email' => ['Unable to locate an account for this email address.'],
-            ]);
-        }
-
-        DB::transaction(function () use ($user, $newPassword, $normalized): void {
-            $user->forceFill([
-                'password' => Hash::make($newPassword),
-                'remember_token' => Str::random(60),
-            ])->save();
-
-            // Revoke all active API tokens and sessions so compromised sessions are invalidated
-            $user->tokens()->delete();
-            DB::table('sessions')->where('user_id', $user->id)->delete();
-            DB::table('password_reset_tokens')->where('email', $normalized)->delete();
-        });
+        $this->attemptLogger->execute('reset', 'succeeded', sha1($email), $ipAddress, $userAgent, $user);
 
         try {
             $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:5173'), '/');
-            Mail::to($user->email)->queue(new PasswordChangedMail(
+            PasswordChangedEvent::dispatch(
                 $user,
-                now()->utc()->format('M j, Y \a\t H:i \U\T\C'),
+                DateHelpers::formatUtcTimestamp(),
                 $ipAddress ?: 'unknown',
-                $frontendBase.'/forgot-password',
-            ));
+                $frontendBase . '/forgot-password',
+            );
         } catch (Throwable $e) {
-            Log::warning('Password reset confirmation email failed', [
+            Log::warning('Password reset confirmation event dispatch failed', [
                 'user_id' => $user->id,
                 'error' => $e->getMessage(),
             ]);

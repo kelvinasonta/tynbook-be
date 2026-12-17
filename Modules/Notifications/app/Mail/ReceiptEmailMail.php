@@ -45,7 +45,7 @@ class ReceiptEmailMail extends Mailable
             with: [
                 'emailSubject' => trim($this->emailSubject) !== '' ? $this->emailSubject : $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => $this->receipt->business?->name ?? 'CollectNG',
+                'brandName' => $this->receipt->business?->name ?? 'TynBook',
             ],
         );
     }
@@ -57,7 +57,7 @@ class ReceiptEmailMail extends Mailable
     {
         return app(EmailTemplateService::class)->render('receipt_confirmed', [
             'customer_name' => $this->receipt->customer?->name ?? 'Valued Customer',
-            'business_name' => $this->receipt->business?->name ?? 'CollectNG',
+            'business_name' => $this->receipt->business?->name ?? 'TynBook',
             'receipt_number' => $this->receipt->receipt_number,
             'invoice_number' => $this->receipt->invoice?->invoice_number ?? '—',
             'amount' => Money::formatNaira((int) ($this->receipt->amount_paid_kobo ?? $this->receipt->payment?->amount_kobo ?? 0)),

@@ -263,7 +263,7 @@ class AdminDashboardController extends Controller
             ],
             'maintenance_mode' => [
                 'enabled' => (bool) ($maintenanceSetting?->value['enabled'] ?? false),
-                'message' => (string) ($maintenanceSetting?->value['message'] ?? 'CollectNG Business OS is undergoing scheduled maintenance. Please try again shortly.'),
+                'message' => (string) ($maintenanceSetting?->value['message'] ?? 'TynBook Business OS is undergoing scheduled maintenance. Please try again shortly.'),
             ],
         ]);
     }

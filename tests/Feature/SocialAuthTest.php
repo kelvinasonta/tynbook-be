@@ -14,6 +14,13 @@ class SocialAuthTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['features.auth_social' => true]);
+    }
+
     public function test_providers_endpoint_reflects_oauth_configuration(): void
     {
         config([
@@ -195,20 +202,20 @@ class SocialAuthTest extends TestCase
 
         $existing = User::factory()->create([
             'name' => 'Mobile Founder',
-            'email' => 'founder@collectng.ng',
+            'email' => 'founder@tynbook.ng',
         ]);
 
         $state = 'mobile-state-123';
         Cache::put("oauth_state:{$state}", [
             'provider' => 'google',
             'mode' => 'login',
-            'app_redirect' => 'collectng://auth-callback',
+            'app_redirect' => 'tynbook://auth-callback',
         ], now()->addMinutes(10));
 
         $socialiteUser = (new SocialiteUser())->map([
             'id' => 'google-mob-99',
             'name' => 'Mobile Founder',
-            'email' => 'founder@collectng.ng',
+            'email' => 'founder@tynbook.ng',
         ]);
 
         $providerMock = Mockery::mock();
@@ -220,7 +227,7 @@ class SocialAuthTest extends TestCase
         $callback->assertRedirect();
 
         $location = (string) $callback->headers->get('Location');
-        $this->assertStringStartsWith('collectng://auth-callback?code=', $location);
+        $this->assertStringStartsWith('tynbook://auth-callback?code=', $location);
 
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
         $exchange = $this->postJson('/api/auth/oauth/exchange', [

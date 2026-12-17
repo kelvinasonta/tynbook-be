@@ -20,12 +20,13 @@ class EmailSystemTest extends TestCase
 
         $res = $this->postJson('/api/auth/register', [
             'name' => 'Ada Okafor',
-            'email' => 'email-sys@collect.ng',
+            'email' => 'email-sys@tynbook.ng',
             'password' => 'secret1234',
             'business_name' => 'Ada Studio',
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         Sanctum::actingAs($user);
 
         // 1. Default templates are seeded in DB
@@ -63,7 +64,7 @@ class EmailSystemTest extends TestCase
             ->assertJsonPath('template.is_customized', false);
 
         // 6. System Mailable resolves from DB email_templates
-        $mailable = new EmailVerificationMail($user, '123456', 'https://collect.ng/verify');
+        $mailable = new EmailVerificationMail($user, '123456', 'https://tynbook.ng/verify');
         $this->assertSame('Verify your TynBook email address', $mailable->envelope()->subject);
     }
 
@@ -73,12 +74,13 @@ class EmailSystemTest extends TestCase
 
         $res = $this->postJson('/api/auth/register', [
             'name' => 'Kemi Adeyemi',
-            'email' => 'promo-owner@collect.ng',
+            'email' => 'promo-owner@tynbook.ng',
             'password' => 'secret1234',
             'business_name' => 'Kemi Ventures',
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         Sanctum::actingAs($user);
 
         $cust1 = $this->postJson('/api/customers', [

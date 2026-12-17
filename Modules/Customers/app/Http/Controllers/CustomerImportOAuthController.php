@@ -2,12 +2,13 @@
 
 namespace Modules\Customers\Http\Controllers;
 
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
-use Modules\Customers\Services\ExternalContactSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Modules\Customers\Http\Requests\ConnectCustomerImportOAuthRequest;
+use Modules\Customers\Services\ExternalContactSyncService;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 
 class CustomerImportOAuthController extends Controller
 {
@@ -24,10 +25,18 @@ class CustomerImportOAuthController extends Controller
         ]);
     }
 
-    public function connect(Request $request, string $provider): JsonResponse
+    public function connect(ConnectCustomerImportOAuthRequest $request, string $provider): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'customers.create');
+
+        if (! $this->syncService->canImportMore($business)) {
+            return response()->json([
+                'code' => 'plan_upgrade_required',
+                'required_plan' => 'business',
+                'message' => 'Starter plan is limited to 50 customers. Upgrade to Business for unlimited customers.',
+            ], 402);
+        }
 
         if (! $this->syncService->isAllowedProvider($provider)) {
             return response()->json(['message' => 'Unsupported contact sync provider.'], 422);
@@ -44,7 +53,7 @@ class CustomerImportOAuthController extends Controller
             $business,
             $request->user(),
             $provider,
-            $request->input('frontend_url')
+            $request->validated('frontend_url')
         );
 
         return response()->json(['auth_url' => $authUrl]);

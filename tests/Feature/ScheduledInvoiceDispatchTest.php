@@ -20,12 +20,13 @@ class ScheduledInvoiceDispatchTest extends TestCase
     {
         $res = $this->postJson('/api/auth/register', [
             'name' => 'Chidi Obi',
-            'email' => 'owner-sched@collect.ng',
+            'email' => 'owner-sched@tynbook.ng',
             'password' => 'secret1234',
             'business_name' => 'Chidi Logistics Ltd',
         ])->assertCreated();
 
         $user = User::where('uuid', $res->json('user.id'))->firstOrFail();
+        $user->markEmailAsVerified();
         Sanctum::actingAs($user);
 
         $custRes = $this->postJson('/api/customers', [

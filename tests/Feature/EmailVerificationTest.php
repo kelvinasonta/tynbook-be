@@ -171,11 +171,10 @@ class EmailVerificationTest extends TestCase
             'password' => 'secret1234',
         ]);
 
-        [$createdUser, $provisionedBusiness, $token] = app(RegisterService::class)->execute($data);
+        [$createdUser, $provisionedBusiness] = app(RegisterService::class)->execute($data);
 
         $this->assertTrue($createdUser->is($user));
         $this->assertTrue($provisionedBusiness->is($business));
-        $this->assertNotEmpty($token);
 
         Mail::assertQueued(EmailVerificationMail::class, function (EmailVerificationMail $mail) use ($user): bool {
             return $mail->user->is($user);

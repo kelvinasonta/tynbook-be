@@ -44,7 +44,7 @@ class InvoiceEmailMail extends Mailable
             with: [
                 'emailSubject' => trim($this->emailSubject) !== '' ? $this->emailSubject : $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => $this->invoice->business?->name ?? 'CollectNG',
+                'brandName' => $this->invoice->business?->name ?? 'TynBook',
             ],
         );
     }
@@ -61,7 +61,7 @@ class InvoiceEmailMail extends Mailable
 
         return app(EmailTemplateService::class)->render('invoice_issued', [
             'customer_name' => $this->invoice->customer?->name ?? 'Valued Customer',
-            'business_name' => $this->invoice->business?->name ?? 'CollectNG',
+            'business_name' => $this->invoice->business?->name ?? 'TynBook',
             'invoice_number' => $this->invoice->invoice_number,
             'amount' => Money::formatNaira($this->invoice->total_kobo),
             'due_date' => $this->invoice->due_date?->format('d M Y') ?? '—',

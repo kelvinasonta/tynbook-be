@@ -19,7 +19,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $superAdmin = User::firstOrCreate(
-            ['email' => 'admin@collectng.ng'],
+            ['email' => 'admin@tynbook.ng'],
             [
                 'name' => 'Platform CTO',
                 'password' => 'password',
@@ -30,7 +30,7 @@ class DatabaseSeeder extends Seeder
         }
 
         $user = User::firstOrCreate(
-            ['email' => 'demo@collectng.ng'],
+            ['email' => 'demo@tynbook.ng'],
             [
                 'name' => 'Adebayo Ogunleye',
                 'password' => 'password',

@@ -273,7 +273,7 @@ class TaxReportService
             'to_date' => $data['period']['to_date'] ?? null,
         ], $ipAddress);
 
-        $baseFilename = 'collectng-tax-'.$reportType.'-'.now()->format('Y-m-d');
+        $baseFilename = 'tynbook-tax-'.$reportType.'-'.now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Tax Report', $format, function ($out) use ($reportType, $data): void {
 

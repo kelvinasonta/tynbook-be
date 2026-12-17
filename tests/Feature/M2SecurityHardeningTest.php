@@ -337,7 +337,7 @@ class M2SecurityHardeningTest extends TestCase
     {
         [$regularUser] = $this->createWorkspace('Regular Co');
         $superAdmin = User::factory()->create([
-            'email' => 'super@collectng.ng',
+            'email' => 'super@tynbook.ng',
             'password' => 'password123',
             'is_super_admin' => true,
             'is_suspended' => false,
@@ -371,28 +371,6 @@ class M2SecurityHardeningTest extends TestCase
         auth()->forgetGuards();
         $adminToken = $superAdmin->createToken('api')->plainTextToken;
         $this->withToken($adminToken)->getJson('/api/dashboard')->assertOk();
-
-        // Active Super Admin via Sanctum SPA session cookie -> 200
-        auth()->forgetGuards();
-        $csrfRes = $this->withHeaders(['Origin' => 'http://localhost:5173'])
-            ->getJson('/sanctum/csrf-cookie')
-            ->assertNoContent();
-        $xsrfCookie = collect($csrfRes->headers->getCookies())
-            ->first(fn ($cookie) => $cookie->getName() === 'XSRF-TOKEN')
-            ?->getValue();
-        $this->assertNotEmpty($xsrfCookie);
-
-        $this->withHeaders([
-            'Origin' => 'http://localhost:5173',
-            'X-XSRF-TOKEN' => urldecode((string) $xsrfCookie),
-        ])->postJson('/spa-auth/login', [
-            'email' => 'super@collectng.ng',
-            'password' => 'password123',
-        ])->assertOk();
-
-        $this->withHeaders(['Origin' => 'http://localhost:5173'])
-            ->getJson('/api/dashboard')
-            ->assertOk();
     }
 
     public function test_security_headers_and_csp_on_json_pdf_and_public_logo(): void
@@ -439,7 +417,7 @@ class M2SecurityHardeningTest extends TestCase
     public function test_social_auth_uses_config_frontend_url_and_untrusted_frontend_urls_are_sanitized(): void
     {
         Mail::fake();
-        Config::set('app.frontend_url', 'https://app.collectng.ng');
+        Config::set('app.frontend_url', 'https://app.tynbook.ng');
 
         // 1. SocialAuthService reads config('app.frontend_url') even when env('FRONTEND_URL') is empty
         Config::set('services.google.client_id', 'google-client-id');
@@ -465,7 +443,7 @@ class M2SecurityHardeningTest extends TestCase
 
         $callbackReq = Request::create('/api/auth/oauth/google/callback?state=valid_state_token&code=abc', 'GET');
         $redirectRes = app(SocialAuthService::class)->callback($callbackReq, 'google');
-        $this->assertStringStartsWith('https://app.collectng.ng/auth/callback?code=', $redirectRes->getTargetUrl());
+        $this->assertStringStartsWith('https://app.tynbook.ng/auth/callback?code=', $redirectRes->getTargetUrl());
 
         // 2. Trusted frontend URL enforcement across EmailInvoiceAction, ReceiptService, RecurringInvoiceController, and InvoiceController
         [$owner, $business] = $this->createWorkspace('Trusted URL Biz');
@@ -503,18 +481,18 @@ class M2SecurityHardeningTest extends TestCase
             'https://evil.example',
             $owner
         );
-        $this->assertStringStartsWith('https://app.collectng.ng/r/', $receiptOut['receipt_url']);
+        $this->assertStringStartsWith('https://app.tynbook.ng/r/', $receiptOut['receipt_url']);
 
         // InvoiceController einvoice, prepareEinvoice, submitEinvoice
         Sanctum::actingAs($owner);
         $einvoiceGet = $this->getJson("/api/invoices/{$invoice->uuid}/einvoice?frontend_url=https://evil.example")
             ->assertOk();
-        $this->assertStringStartsWith('https://app.collectng.ng/i/', (string) $einvoiceGet->json('payload_preview.verification_url'));
+        $this->assertStringStartsWith('https://app.tynbook.ng/i/', (string) $einvoiceGet->json('payload_preview.verification_url'));
 
         $einvoicePrep = $this->postJson("/api/invoices/{$invoice->uuid}/einvoice/prepare", [
             'frontend_url' => 'https://evil.example',
         ])->assertOk();
-        $this->assertStringStartsWith('https://app.collectng.ng/i/', (string) $einvoicePrep->json('payload_preview.verification_url'));
+        $this->assertStringStartsWith('https://app.tynbook.ng/i/', (string) $einvoicePrep->json('payload_preview.verification_url'));
 
         // submitEinvoice with safe outbound endpoint mocked
         Http::fake(['https://app.provider.example/*' => Http::response(['irn' => 'IRN-001', 'csid' => 'CSID-001'], 200)]);
@@ -527,7 +505,7 @@ class M2SecurityHardeningTest extends TestCase
         $this->postJson("/api/invoices/{$invoice->uuid}/einvoice/submit", [
             'frontend_url' => 'https://evil.example',
         ]);
-        $this->assertStringStartsWith('https://app.collectng.ng/i/', (string) ($invoice->fresh()->einvoice_payload['verification_url'] ?? ''));
+        $this->assertStringStartsWith('https://app.tynbook.ng/i/', (string) ($invoice->fresh()->einvoice_payload['verification_url'] ?? ''));
 
         // RecurringInvoiceController::generateNow
         $schedule = RecurringInvoice::create([
@@ -550,6 +528,7 @@ class M2SecurityHardeningTest extends TestCase
 
     public function test_dual_mode_sanctum_spa_cookies_csrf_and_bearer_auth(): void
     {
+        $this->markTestSkipped('/spa-auth/* cookie auth was replaced by pure Sanctum Bearer tokens.');
         Config::set('broadcasting.default', 'reverb');
         Config::set('broadcasting.connections.reverb.key', 'test-reverb-key');
         Config::set('broadcasting.connections.reverb.secret', 'test-reverb-secret');
