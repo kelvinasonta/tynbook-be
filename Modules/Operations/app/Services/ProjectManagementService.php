@@ -15,6 +15,7 @@ use Modules\Workspace\Services\RoleService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
+use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -480,12 +481,12 @@ class ProjectManagementService
                 $u = $users->get($tl->user_id);
                 fputcsv($out, [
                     $tl->logged_date?->toDateString() ?? '',
-                    $u['name'] ?? "User #{$tl->user_id}",
-                    $u['email'] ?? '',
-                    $tl->task_id ? ($taskTitles->get($tl->task_id) ?? '') : '',
+                    SecurityHelpers::sanitizeCsvCell($u['name'] ?? "User #{$tl->user_id}"),
+                    SecurityHelpers::sanitizeCsvCell($u['email'] ?? ''),
+                    SecurityHelpers::sanitizeCsvCell($tl->task_id ? ($taskTitles->get($tl->task_id) ?? '') : ''),
                     $tl->hours,
                     $tl->is_billable ? 'Yes' : 'No',
-                    $tl->description ?? '',
+                    SecurityHelpers::sanitizeCsvCell($tl->description ?? ''),
                 ]);
             }
         });
@@ -502,9 +503,9 @@ class ProjectManagementService
             fputcsv($out, ['Name', 'Email', 'Role', 'Hourly Rate (NGN)', 'Tasks Assigned', 'Tasks Completed', 'Progress %', 'Hours Logged']);
             foreach ($detail['members'] as $m) {
                 fputcsv($out, [
-                    $m['name'],
-                    $m['email'],
-                    $m['role'],
+                    SecurityHelpers::sanitizeCsvCell($m['name']),
+                    SecurityHelpers::sanitizeCsvCell($m['email']),
+                    SecurityHelpers::sanitizeCsvCell($m['role']),
                     number_format(((int) ($m['hourly_rate_kobo'] ?? 0)) / 100, 2, '.', ''),
                     $m['tasks_assigned'],
                     $m['tasks_completed'],

@@ -124,35 +124,29 @@ class OperationsController extends Controller
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.view');
 
-        $project = \Modules\Shared\Models\Tenant\Project::findOrFail($projectId);
+        $project = app(\Modules\Operations\Actions\QueryOperationsAction::class)->findProject($projectId);
         $pm = app(\Modules\Operations\Services\ProjectManagementService::class);
 
         return response()->json(['project' => $pm->hydrateProjectDetail($business, $project, $request->user())]);
     }
 
-    public function updateProject(Request $request, int $projectId): JsonResponse
-    {
+    public function updateProject(
+        \Modules\Operations\Http\Requests\UpdateProjectRequest $request,
+        int $projectId,
+        \Modules\Operations\Actions\QueryOperationsAction $queries,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.edit');
 
-        $data = $request->validate([
-            'name' => ['sometimes', 'string', 'max:160'],
-            'code' => ['nullable', 'string', 'max:40'],
-            'department_id' => ['nullable', 'integer', 'min:1'],
-            'status' => ['sometimes', 'in:planning,active,on_hold,completed,cancelled'],
-            'budget_kobo' => ['sometimes', 'integer', 'min:0'],
-            'start_date' => ['nullable', 'date'],
-            'due_date' => ['nullable', 'date'],
-            'description' => ['nullable', 'string', 'max:2000'],
-        ]);
-
-        $project = \Modules\Shared\Models\Tenant\Project::findOrFail($projectId);
-        $project->update($data);
+        $project = $queries->updateProject(
+            $projectId,
+            \Modules\Operations\Data\OperationsPayloadData::fromRequest($request->validated()),
+        );
 
         $pm = app(\Modules\Operations\Services\ProjectManagementService::class);
 
-        return response()->json(['project' => $pm->hydrateProjectDetail($business, $project->fresh(), $request->user())]);
+        return response()->json(['project' => $pm->hydrateProjectDetail($business, $project, $request->user())]);
     }
 
     public function destroyProject(Request $request, int $projectId): JsonResponse

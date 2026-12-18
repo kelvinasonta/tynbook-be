@@ -2,9 +2,14 @@
 
 namespace Modules\Operations\Http\Controllers;
 
+use Modules\Operations\Actions\QueryOperationsAction;
+use Modules\Operations\Data\OperationsPayloadData;
+use Modules\Operations\Http\Requests\MarkPayrollPaidRequest;
+use Modules\Operations\Http\Requests\StorePayrollRunRequest;
+use Modules\Operations\Http\Requests\UpdateEmployeeCompensationRequest;
+use Modules\Operations\Http\Requests\UpdatePayrollItemRequest;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
-use Modules\Shared\Models\Tenant\PayrollRun;
 use Modules\Operations\Services\OperationsService;
 use Modules\Operations\Services\PayrollService;
 use Modules\Shared\Support\SecurityHelpers;
@@ -22,6 +27,7 @@ class PayrollController extends Controller
     public function __construct(
         private readonly PayrollService $payroll,
         private readonly OperationsService $operations,
+        private readonly QueryOperationsAction $queries,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -30,7 +36,7 @@ class PayrollController extends Controller
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'payroll.view');
 
-        $runs = PayrollRun::with('items')->latest('id')->limit(100)->get();
+        $runs = $this->queries->listPayrollRuns();
         $employees = $this->operations->listEmployees($business);
 
         return response()->json([
@@ -39,75 +45,51 @@ class PayrollController extends Controller
         ]);
     }
 
-    public function updateCompensation(Request $request, int $userId): JsonResponse
+    public function updateCompensation(UpdateEmployeeCompensationRequest $request, int $userId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'payroll.create');
 
-        $data = $request->validate([
-            'base_salary_kobo' => ['required', 'integer', 'min:0'],
-            'housing_allowance_kobo' => ['nullable', 'integer', 'min:0'],
-            'transport_allowance_kobo' => ['nullable', 'integer', 'min:0'],
-            'other_allowance_kobo' => ['nullable', 'integer', 'min:0'],
-            'bank_name' => ['nullable', 'string', 'max:120'],
-            'bank_account_number' => ['nullable', 'string', 'max:32'],
-            'bank_account_name' => ['nullable', 'string', 'max:120'],
-            'tax_id' => ['nullable', 'string', 'max:64'],
-            'pension_pin' => ['nullable', 'string', 'max:64'],
-            'paye_enabled' => ['sometimes', 'boolean'],
-            'pension_enabled' => ['sometimes', 'boolean'],
-            'nhf_enabled' => ['sometimes', 'boolean'],
-        ]);
+        $data = OperationsPayloadData::fromRequest($request->validated());
 
         try {
             return response()->json([
-                'profile' => $this->payroll->updateCompensation($business, $request->user(), $userId, $data, $request->ip()),
+                'profile' => $this->payroll->updateCompensation($business, $request->user(), $userId, $data->attributes, $request->ip()),
             ]);
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
     }
 
-    public function storeRun(Request $request): JsonResponse
+    public function storeRun(StorePayrollRunRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'payroll.create');
 
-        $data = $request->validate([
-            'period_start' => ['required', 'date'],
-            'period_end' => ['required', 'date', 'after_or_equal:period_start'],
-            'pay_date' => ['required', 'date'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-            'user_ids' => ['nullable', 'array'],
-            'user_ids.*' => ['integer', 'min:1'],
-        ]);
+        $data = OperationsPayloadData::fromRequest($request->validated());
 
         try {
             return response()->json([
-                'payroll_run' => $this->payroll->createRun($business, $request->user(), $data, $request->ip()),
+                'payroll_run' => $this->payroll->createRun($business, $request->user(), $data->attributes, $request->ip()),
             ], 201);
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
     }
 
-    public function updateItem(Request $request, int $runId, int $itemId): JsonResponse
+    public function updateItem(UpdatePayrollItemRequest $request, int $runId, int $itemId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'payroll.create');
 
-        $data = $request->validate([
-            'bonus_kobo' => ['nullable', 'integer', 'min:0'],
-            'other_deductions_kobo' => ['nullable', 'integer', 'min:0'],
-            'notes' => ['nullable', 'string', 'max:255'],
-        ]);
+        $data = OperationsPayloadData::fromRequest($request->validated());
 
         try {
             return response()->json([
-                'payroll_run' => $this->payroll->updatePayrollItem($runId, $itemId, $data),
+                'payroll_run' => $this->payroll->updatePayrollItem($runId, $itemId, $data->attributes),
             ]);
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
@@ -129,17 +111,14 @@ class PayrollController extends Controller
         }
     }
 
-    public function markPaid(Request $request, int $runId): JsonResponse
+    public function markPaid(MarkPayrollPaidRequest $request, int $runId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'payroll.pay');
 
-        $request->validate([
-            'record_expense' => ['sometimes', 'boolean'],
-        ]);
-
-        $recordExpense = $request->boolean('record_expense', true);
+        $data = OperationsPayloadData::fromRequest($request->validated());
+        $recordExpense = (bool) ($data->attributes['record_expense'] ?? true);
 
         try {
             return response()->json([
