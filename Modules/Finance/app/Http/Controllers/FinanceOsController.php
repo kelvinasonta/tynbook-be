@@ -6,10 +6,13 @@ use Modules\Finance\Actions\CreateExpenseAction;
 use Modules\Finance\Actions\CreateVirtualAccountAction;
 use Modules\Finance\Actions\DecideExpenseAction;
 use Modules\Finance\Actions\DeleteExpenseAction;
+use Modules\Finance\Actions\ManageFinanceRecordsAction;
 use Modules\Finance\Actions\ReconcileTransactionAction;
 use Modules\Finance\Actions\RecordBankTransactionAction;
 use Modules\Finance\Actions\RecordIncomeAction;
 use Modules\Finance\Actions\UpdateExpenseAction;
+use Modules\Finance\Data\ExpenseAttachmentData;
+use Modules\Finance\Data\FinancePayloadData;
 use Modules\Invoicing\Actions\CreateInvoiceAction;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
@@ -18,8 +21,11 @@ use Modules\Finance\Http\Requests\ReconcileTransactionRequest;
 use Modules\Finance\Http\Requests\StoreBankTransactionRequest;
 use Modules\Finance\Http\Requests\StoreExpenseRequest;
 use Modules\Finance\Http\Requests\StoreIncomeRequest;
+use Modules\Finance\Http\Requests\StoreRecurringBillRequest;
 use Modules\Finance\Http\Requests\StoreVirtualAccountRequest;
 use Modules\Finance\Http\Requests\UpdateExpenseRequest;
+use Modules\Finance\Http\Requests\UpdateRecurringBillRequest;
+use Modules\Finance\Http\Requests\UploadExpenseAttachmentRequest;
 use Modules\Customers\Models\Customer;
 use Modules\Shared\Models\Tenant\Expense;
 use Modules\Shared\Models\Tenant\PurchaseOrder;
@@ -138,43 +144,23 @@ class FinanceOsController extends Controller
         ]);
     }
 
-    public function uploadExpenseAttachment(Request $request, string|int $expenseId): JsonResponse
-    {
+    public function uploadExpenseAttachment(
+        UploadExpenseAttachmentRequest $request,
+        string|int $expenseId,
+        ManageFinanceRecordsAction $action,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
 
-        $validated = $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
-        ]);
-
-        $expense = $this->resolveExpense($expenseId);
-        abort_if(
-            $expense->status === Expense::STATUS_DRAFT && (int) $expense->created_by !== (int) $request->user()->id,
-            403,
-            'This draft belongs to another team member.'
-        );
-        abort_if(
-            in_array($expense->status, [Expense::STATUS_PAID, Expense::STATUS_REJECTED], true),
-            422,
-            'Cannot modify attachments on a paid or rejected record.'
+        $expense = $action->uploadExpenseAttachment(
+            $business,
+            $request->user(),
+            $this->resolveExpense($expenseId),
+            ExpenseAttachmentData::fromRequest($request->validated()),
         );
 
-        /** @var UploadedFile $file */
-        $file = $validated['file'];
-        $storagePath = Storage::disk((string) config('filesystems.private_disk', 's3'))->putFile("tenants/{$business->id}/expense-attachments", $file);
-        abort_if($storagePath === false, 500, 'Unable to store attachment.');
-
-        if ($expense->attachment_path && Storage::disk((string) config('filesystems.private_disk', 's3'))->exists($expense->attachment_path)) {
-            Storage::disk((string) config('filesystems.private_disk', 's3'))->delete($expense->attachment_path);
-        }
-
-        $expense->update([
-            'attachment_path' => $storagePath,
-            'attachment_name' => mb_substr(basename($file->getClientOriginalName()), 0, 255),
-        ]);
-
-        return response()->json(['expense' => $expense->fresh()]);
+        return response()->json(['expense' => $expense]);
     }
 
     public function downloadExpenseAttachment(Request $request, string|int $expenseId): StreamedResponse
@@ -444,8 +430,11 @@ class FinanceOsController extends Controller
         ]);
     }
 
-    public function storeRecurringBill(Request $request, EntitlementService $entitlements): JsonResponse
-    {
+    public function storeRecurringBill(
+        StoreRecurringBillRequest $request,
+        EntitlementService $entitlements,
+        ManageFinanceRecordsAction $action,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.create');
@@ -457,59 +446,29 @@ class FinanceOsController extends Controller
             ], 402);
         }
 
-        $validated = $request->validate([
-            'title' => ['required', 'string', 'max:180'],
-            'category' => ['required', 'string', 'max:80'],
-            'vendor_name' => ['nullable', 'string', 'max:160'],
-            'amount_kobo' => ['required', 'integer', 'min:1'],
-            'tax_kobo' => ['nullable', 'integer', 'min:0'],
-            'wht_kobo' => ['nullable', 'integer', 'min:0'],
-            'wht_rate_bps' => ['nullable', 'integer', 'min:0', 'max:10000'],
-            'frequency' => ['required', 'in:weekly,monthly,quarterly,yearly'],
-            'next_run_date' => ['required', 'date'],
-            'notes' => ['nullable', 'string', 'max:2000'],
-        ]);
-
-        $bill = RecurringBill::create([
-            ...$validated,
-            'tax_kobo' => (int) ($validated['tax_kobo'] ?? 0),
-            'wht_kobo' => (int) ($validated['wht_kobo'] ?? 0),
-            'wht_rate_bps' => (int) ($validated['wht_rate_bps'] ?? 0),
-            'is_active' => true,
-            'created_by' => $request->user()->id,
-        ]);
+        $bill = $action->createRecurringBill(
+            $request->user(),
+            FinancePayloadData::fromRequest($request->validated()),
+        );
 
         return response()->json(['recurring_bill' => $bill], 201);
     }
 
-    public function updateRecurringBill(Request $request, string|int $billId): JsonResponse
-    {
+    public function updateRecurringBill(
+        UpdateRecurringBillRequest $request,
+        string|int $billId,
+        ManageFinanceRecordsAction $action,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
 
-        $bill = $this->resolveRecurringBill($billId);
-        $validated = $request->validate([
-            'title' => ['sometimes', 'required', 'string', 'max:180'],
-            'category' => ['sometimes', 'required', 'string', 'max:80'],
-            'vendor_name' => ['nullable', 'string', 'max:160'],
-            'amount_kobo' => ['sometimes', 'required', 'integer', 'min:1'],
-            'tax_kobo' => ['nullable', 'integer', 'min:0'],
-            'wht_kobo' => ['nullable', 'integer', 'min:0'],
-            'wht_rate_bps' => ['nullable', 'integer', 'min:0', 'max:10000'],
-            'frequency' => ['sometimes', 'required', 'in:weekly,monthly,quarterly,yearly'],
-            'next_run_date' => ['sometimes', 'required', 'date'],
-            'notes' => ['nullable', 'string', 'max:2000'],
-        ]);
+        $bill = $action->updateRecurringBill(
+            $this->resolveRecurringBill($billId),
+            FinancePayloadData::fromRequest($request->validated()),
+        );
 
-        $bill->update([
-            ...$validated,
-            'tax_kobo' => array_key_exists('tax_kobo', $validated) ? (int) ($validated['tax_kobo'] ?? 0) : $bill->tax_kobo,
-            'wht_kobo' => array_key_exists('wht_kobo', $validated) ? (int) ($validated['wht_kobo'] ?? 0) : $bill->wht_kobo,
-            'wht_rate_bps' => array_key_exists('wht_rate_bps', $validated) ? (int) ($validated['wht_rate_bps'] ?? 0) : $bill->wht_rate_bps,
-        ]);
-
-        return response()->json(['recurring_bill' => $bill->fresh()]);
+        return response()->json(['recurring_bill' => $bill]);
     }
 
     public function toggleRecurringBill(Request $request, string|int $billId): JsonResponse
