@@ -32,13 +32,21 @@ class DebtorLedgerService
      */
     public function paginateDebtors(
         Business $business,
-        DebtorLedgerFilterData $filter,
+        DebtorLedgerFilterData|string $filter,
+        string $bucket = 'all',
+        string $sort = 'overdue_desc',
+        int $perPage = 15,
+        int $currentPage = 1,
     ): array {
-        $search = trim($filter->search);
-        $bucket = $filter->bucket;
-        $sort = $filter->sort;
-        $perPage = max(1, min(100, $filter->perPage));
-        $currentPage = max(1, $filter->page);
+        $resolved = $filter instanceof DebtorLedgerFilterData
+            ? $filter
+            : new DebtorLedgerFilterData($filter, $bucket, $sort, $perPage, $currentPage);
+
+        $search = trim($resolved->search);
+        $bucket = $resolved->bucket;
+        $sort = $resolved->sort;
+        $perPage = max(1, min(100, $resolved->perPage));
+        $currentPage = max(1, $resolved->page);
 
         $built = $this->buildDebtorRows($business, $search, false);
         $rows = $built['rows'];

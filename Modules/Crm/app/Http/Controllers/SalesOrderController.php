@@ -2,20 +2,18 @@
 
 namespace Modules\Crm\Http\Controllers;
 
-use Modules\Crm\Actions\ConfirmSalesOrderAction;
-use Modules\Crm\Actions\ConvertSalesOrderToInvoiceAction;
-use Modules\Crm\Actions\CreateSalesOrderAction;
-use Modules\Crm\Actions\FulfilSalesOrderAction;
-use Modules\Auth\Exceptions\CreditLimitException;
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
-use Modules\Crm\Http\Requests\ConvertSalesOrderToInvoiceRequest;
-use Modules\Crm\Http\Requests\StoreSalesOrderRequest;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Crm\Services\SalesOrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use Modules\Auth\Exceptions\CreditLimitException;
+use Modules\Crm\Data\CrmPayloadData;
+use Modules\Crm\Data\SalesOrderFilterData;
+use Modules\Crm\Http\Requests\ConvertSalesOrderToInvoiceRequest;
+use Modules\Crm\Http\Requests\StoreSalesOrderRequest;
+use Modules\Crm\Services\SalesOrderService;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
+use Modules\Shared\Models\Tenant\InventoryItem;
 
 class SalesOrderController extends Controller
 {
@@ -31,11 +29,12 @@ class SalesOrderController extends Controller
         $this->authorizeModule($business, 'sales_orders');
         $this->authorizePermission($request, $business, 'orders.view');
 
-        $paginator = $this->salesOrders->paginate($business, [
-            'status' => $request->query('status'),
-            'customer_id' => $request->query('customer_id'),
-            'search' => $request->query('search', ''),
-        ], $this->perPage($request));
+        $paginator = $this->salesOrders->paginate($business, new SalesOrderFilterData(
+            status: is_string($request->query('status')) ? $request->query('status') : null,
+            customerId: is_scalar($request->query('customer_id')) ? (string) $request->query('customer_id') : null,
+            search: (string) $request->query('search', ''),
+            perPage: $this->perPage($request),
+        ));
 
         return response()->json([
             'sales_orders' => $paginator->items(),
@@ -43,13 +42,17 @@ class SalesOrderController extends Controller
         ]);
     }
 
-    public function store(StoreSalesOrderRequest $request, CreateSalesOrderAction $action): JsonResponse
+    public function store(StoreSalesOrderRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'sales_orders');
         $this->authorizePermission($request, $business, 'orders.create');
 
-        $order = $action->execute($business, $request->user(), $request->validated());
+        $order = $this->salesOrders->create(
+            $business,
+            $request->user(),
+            CrmPayloadData::fromRequest($request->validated()),
+        );
 
         return response()->json(['sales_order' => $order], 201);
     }
@@ -63,14 +66,14 @@ class SalesOrderController extends Controller
         return response()->json($this->salesOrders->show($business, $id));
     }
 
-    public function confirm(Request $request, int $id, ConfirmSalesOrderAction $action): JsonResponse
+    public function confirm(Request $request, int $id): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'sales_orders');
         $this->authorizePermission($request, $business, 'orders.approve');
 
         try {
-            $order = $action->execute($business, $request->user(), $id);
+            $order = $this->salesOrders->confirm($business, $request->user(), $id);
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -78,14 +81,14 @@ class SalesOrderController extends Controller
         return response()->json(['sales_order' => $order]);
     }
 
-    public function fulfil(Request $request, int $id, FulfilSalesOrderAction $action): JsonResponse
+    public function fulfil(Request $request, int $id): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'sales_orders');
         $this->authorizePermission($request, $business, 'orders.edit');
 
         try {
-            $result = $action->execute($business, $request->user(), $id);
+            $result = $this->salesOrders->fulfil($business, $request->user(), $id);
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -102,18 +105,21 @@ class SalesOrderController extends Controller
         ]);
     }
 
-    public function convertToInvoice(
-        ConvertSalesOrderToInvoiceRequest $request,
-        int $id,
-        ConvertSalesOrderToInvoiceAction $action,
-    ): JsonResponse {
+    public function convertToInvoice(ConvertSalesOrderToInvoiceRequest $request, int $id): JsonResponse
+    {
         $business = $this->business($request);
         $this->authorizeModule($business, 'sales_orders');
         $this->authorizePermission($request, $business, 'orders.approve');
         $this->authorizePermission($request, $business, 'invoices.create');
 
         try {
-            $result = $action->execute($business, $request->user(), $id, $request->validated(), $request->ip());
+            $result = $this->salesOrders->convertToInvoice(
+                $business,
+                $request->user(),
+                $id,
+                CrmPayloadData::fromRequest($request->validated()),
+                $request->ip(),
+            );
         } catch (CreditLimitException $e) {
             return response()->json($e->toPayload(), $e->statusCode);
         } catch (InvalidArgumentException $e) {
