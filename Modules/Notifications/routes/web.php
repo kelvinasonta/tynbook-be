@@ -1,6 +1,3 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use Modules\Notifications\Http\Controllers\NotificationsController;
-
-Route::resource('notifications', NotificationsController::class)->names('notifications');
+// Notifications API routes are registered in Modules/Notifications/routes/api.php.
