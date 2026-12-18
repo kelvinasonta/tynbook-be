@@ -2,15 +2,26 @@
 
 namespace Modules\Notifications\Services;
 
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Modules\Notifications\Actions\EmailTemplateQueryAction;
 use Modules\Notifications\Mail\DatabaseTemplateMail;
 use Modules\Notifications\Models\EmailLog;
 use Modules\Notifications\Models\EmailTemplate;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Mail;
+use Modules\Shared\Support\SecurityHelpers;
 use Throwable;
 
 class EmailTemplateService
 {
+    public function __construct(
+        private readonly ?EmailTemplateQueryAction $queries = null,
+    ) {}
+
+    private function queryAction(): EmailTemplateQueryAction
+    {
+        return $this->queries ?? app(EmailTemplateQueryAction::class);
+    }
     /**
      * @return list<array<string, mixed>>
      */
@@ -305,7 +316,12 @@ class EmailTemplateService
         } catch (Throwable $e) {
             $log->forceFill([
                 'status' => 'failed',
-                'error_message' => $e->getMessage(),
+                'error_message' => Str::limit(
+                    SecurityHelpers::redactSecrets($e->getMessage(), [
+                        (string) config('mail.mailers.smtp.password'),
+                    ]),
+                    500
+                ),
             ])->save();
         }
 
@@ -358,7 +374,12 @@ class EmailTemplateService
         } catch (Throwable $e) {
             $log->forceFill([
                 'status' => 'failed',
-                'error_message' => $e->getMessage(),
+                'error_message' => Str::limit(
+                    SecurityHelpers::redactSecrets($e->getMessage(), [
+                        (string) config('mail.mailers.smtp.password'),
+                    ]),
+                    500
+                ),
             ])->save();
         }
 
@@ -383,5 +404,20 @@ class EmailTemplateService
 
             return e($val);
         }, $text);
+    }
+
+    public function sanitizeHtml(string $html): string
+    {
+        $clean = preg_replace('/<\s*(script|iframe|object|embed|form)\b[^>]*>.*?<\s*\/\s*\1\s*>/is', '', $html) ?? $html;
+        $clean = preg_replace('/<\s*(script|iframe|object|embed|form|meta|base)\b[^>]*\/?>/is', '', $clean) ?? $clean;
+        $clean = preg_replace('/\son[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/is', '', $clean) ?? $clean;
+        $clean = preg_replace('/\b(href|src)\s*=\s*(["\'])\s*(?:javascript|vbscript|data:text\/html):[^"\']*\2/is', '$1="#"', $clean) ?? $clean;
+
+        return $clean;
+    }
+
+    public function queries(): EmailTemplateQueryAction
+    {
+        return $this->queryAction();
     }
 }

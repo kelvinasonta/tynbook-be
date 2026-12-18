@@ -2,16 +2,20 @@
 
 namespace Modules\Notifications\Http\Controllers;
 
-use Modules\Customers\Models\Customer;
-use Modules\Notifications\Http\Requests\SendCustomEmailRequest;
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
-use Modules\Shared\Services\AuditLogger;
 use App\Http\Controllers\Controller;
-use Modules\Notifications\Models\EmailLog;
-use Modules\Notifications\Models\EmailTemplate;
-use Modules\Notifications\Services\EmailTemplateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Notifications\Data\PreviewEmailTemplateData;
+use Modules\Notifications\Data\SendCustomEmailData;
+use Modules\Notifications\Data\SendTestEmailData;
+use Modules\Notifications\Data\UpsertEmailTemplateData;
+use Modules\Notifications\Http\Requests\PreviewEmailTemplateRequest;
+use Modules\Notifications\Http\Requests\SendCustomEmailRequest;
+use Modules\Notifications\Http\Requests\SendTestEmailRequest;
+use Modules\Notifications\Http\Requests\UpsertEmailTemplateRequest;
+use Modules\Notifications\Services\EmailTemplateService;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
+use Modules\Shared\Services\AuditLogger;
 
 class EmailSystemController extends Controller
 {
@@ -31,32 +35,24 @@ class EmailSystemController extends Controller
         ]);
     }
 
-    public function upsert(Request $request, string $slug): JsonResponse
+    public function upsert(UpsertEmailTemplateRequest $request, string $slug): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'templates.edit');
 
         $this->emailTemplates->ensureDefaultsSeeded();
-        $default = EmailTemplate::whereNull('business_id')->where('slug', $slug)->firstOrFail();
+        $default = $this->emailTemplates->queries()->findDefaultBySlug($slug);
+        $data = UpsertEmailTemplateData::fromRequest($request->validated());
 
-        $data = $request->validate([
-            'name' => ['sometimes', 'string', 'max:120'],
-            'subject' => ['required', 'string', 'max:200'],
-            'body_html' => ['required', 'string'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]);
-
-        $template = EmailTemplate::updateOrCreate(
-            ['business_id' => $business->id, 'slug' => $slug],
-            [
-                'name' => $data['name'] ?? $default->name,
-                'category' => $default->category,
-                'subject' => $data['subject'],
-                'body_html' => $data['body_html'],
-                'variables' => $default->variables,
-                'is_active' => $data['is_active'] ?? true,
-                'updated_by' => $request->user()->id,
-            ]
+        $template = $this->emailTemplates->queries()->upsertForBusiness(
+            businessId: $business->id,
+            actorId: $request->user()->id,
+            slug: $slug,
+            default: $default,
+            name: $data->name,
+            subject: $data->subject,
+            sanitizedBodyHtml: $this->emailTemplates->sanitizeHtml($data->bodyHtml),
+            isActive: $data->isActive,
         );
 
         return response()->json([
@@ -79,7 +75,7 @@ class EmailSystemController extends Controller
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'templates.edit');
 
-        EmailTemplate::where('business_id', $business->id)->where('slug', $slug)->delete();
+        $this->emailTemplates->queries()->deleteOverride($business->id, $slug);
         $default = $this->emailTemplates->resolve($slug);
 
         return response()->json([
@@ -97,22 +93,20 @@ class EmailSystemController extends Controller
         ]);
     }
 
-    public function preview(Request $request, string $slug): JsonResponse
+    public function preview(PreviewEmailTemplateRequest $request, string $slug): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'templates.view');
 
-        $data = $request->validate([
-            'subject' => ['nullable', 'string', 'max:200'],
-            'body_html' => ['nullable', 'string'],
-        ]);
-
+        $data = PreviewEmailTemplateData::fromRequest($request->validated());
         $vars = $this->sampleVariables($business->name, $request->user()->name);
 
-        if (! empty($data['subject']) && ! empty($data['body_html'])) {
+        if ($data->subject !== null && $data->bodyHtml !== null) {
             return response()->json([
-                'subject' => $this->emailTemplates->interpolate($data['subject'], $vars, raw: true),
-                'body_html' => $this->emailTemplates->interpolate($data['body_html'], $vars),
+                'subject' => $this->emailTemplates->interpolate($data->subject, $vars, raw: true),
+                'body_html' => $this->emailTemplates->sanitizeHtml(
+                    $this->emailTemplates->interpolate($data->bodyHtml, $vars)
+                ),
             ]);
         }
 
@@ -120,20 +114,17 @@ class EmailSystemController extends Controller
 
         return response()->json([
             'subject' => $rendered['subject'],
-            'body_html' => $rendered['body_html'],
+            'body_html' => $this->emailTemplates->sanitizeHtml($rendered['body_html']),
         ]);
     }
 
-    public function sendTest(Request $request, string $slug): JsonResponse
+    public function sendTest(SendTestEmailRequest $request, string $slug): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'templates.send');
 
-        $data = $request->validate([
-            'recipient_email' => ['nullable', 'email', 'max:160'],
-        ]);
-
-        $toEmail = $data['recipient_email'] ?? $request->user()->email;
+        $data = SendTestEmailData::fromRequest($request->validated());
+        $toEmail = $data->recipientEmail ?? $request->user()->email;
         $vars = $this->sampleVariables($business->name, $request->user()->name);
 
         $log = $this->emailTemplates->send(
@@ -153,23 +144,13 @@ class EmailSystemController extends Controller
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'templates.send');
 
-        $validated = $request->validated();
-        $type = (string) $validated['type'];
-        $audience = (string) ($validated['audience'] ?? ($type === 'personal' ? 'custom_email' : 'all_customers'));
+        $data = SendCustomEmailData::fromRequest($request->validated());
+        $queries = $this->emailTemplates->queries();
         $recipients = [];
 
-        if ($type === 'personal') {
-            if ($audience === 'single_customer' || ! empty($validated['customer_id'])) {
-                $rawCustomerId = trim((string) ($validated['customer_id'] ?? ''));
-                $customer = Customer::where('business_id', $business->id)
-                    ->where(function ($q) use ($rawCustomerId): void {
-                        $q->where('uuid', $rawCustomerId);
-                        if (ctype_digit($rawCustomerId)) {
-                            $q->orWhere('id', (int) $rawCustomerId);
-                        }
-                    })
-                    ->first();
-
+        if ($data->type === 'personal') {
+            if ($data->audience === 'single_customer' || $data->customerId !== null) {
+                $customer = $queries->findCustomerForBusiness($business, (string) $data->customerId);
                 if (! $customer) {
                     return response()->json(['message' => 'Customer not found in this workspace.'], 404);
                 }
@@ -181,24 +162,18 @@ class EmailSystemController extends Controller
                     'name' => $customer->name ?: ($customer->company_name ?: 'Valued Customer'),
                 ];
             } else {
-                $email = trim((string) ($validated['recipient_email'] ?? ''));
+                $email = (string) ($data->recipientEmail ?? '');
                 if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
                     return response()->json(['message' => 'Please provide a valid recipient email address.'], 422);
                 }
                 $recipients[strtolower($email)] = [
                     'email' => $email,
-                    'name' => trim((string) ($validated['recipient_name'] ?? '')) ?: 'Valued Customer',
+                    'name' => $data->recipientName ?: 'Valued Customer',
                 ];
             }
         } else {
-            if ($audience === 'all_customers') {
-                $customers = Customer::where('business_id', $business->id)
-                    ->whereNotNull('email')
-                    ->where('email', '!=', '')
-                    ->orderBy('id')
-                    ->limit(200)
-                    ->get();
-                foreach ($customers as $c) {
+            if ($data->audience === 'all_customers') {
+                foreach ($queries->allEmailCustomersForBusiness($business) as $c) {
                     if (filter_var($c->email, FILTER_VALIDATE_EMAIL)) {
                         $recipients[strtolower($c->email)] = [
                             'email' => $c->email,
@@ -206,21 +181,11 @@ class EmailSystemController extends Controller
                         ];
                     }
                 }
-            } elseif ($audience === 'selected_customers') {
-                $rawIds = array_values(array_filter((array) ($validated['customer_ids'] ?? [])));
-                if ($rawIds === []) {
+            } elseif ($data->audience === 'selected_customers') {
+                if ($data->customerIds === []) {
                     return response()->json(['message' => 'Select at least one customer to send to.'], 422);
                 }
-                $numericIds = array_values(array_filter($rawIds, fn ($v) => ctype_digit((string) $v)));
-                $customers = Customer::where('business_id', $business->id)
-                    ->where(function ($q) use ($rawIds, $numericIds): void {
-                        $q->whereIn('uuid', $rawIds);
-                        if ($numericIds !== []) {
-                            $q->orWhereIn('id', array_map('intval', $numericIds));
-                        }
-                    })
-                    ->get();
-                foreach ($customers as $c) {
+                foreach ($queries->selectedCustomersForBusiness($business, $data->customerIds) as $c) {
                     if (! empty($c->email) && filter_var($c->email, FILTER_VALIDATE_EMAIL)) {
                         $recipients[strtolower($c->email)] = [
                             'email' => $c->email,
@@ -229,8 +194,8 @@ class EmailSystemController extends Controller
                     }
                 }
             } else {
-                foreach ((array) ($validated['recipient_emails'] ?? []) as $rawEmail) {
-                    $email = trim((string) $rawEmail);
+                foreach ($data->recipientEmails as $rawEmail) {
+                    $email = trim($rawEmail);
                     if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
                         $recipients[strtolower($email)] = [
                             'email' => $email,
@@ -245,7 +210,7 @@ class EmailSystemController extends Controller
             return response()->json(['message' => 'No valid recipient email addresses found for this selection.'], 422);
         }
 
-        $slug = $type === 'promotional' ? 'promotional_mail' : 'personal_mail';
+        $slug = $data->type === 'promotional' ? 'promotional_mail' : 'personal_mail';
         $logs = [];
         $sentCount = 0;
         $failedCount = 0;
@@ -253,8 +218,8 @@ class EmailSystemController extends Controller
         foreach ($recipients as $recipient) {
             $log = $this->emailTemplates->sendCustom(
                 toEmail: $recipient['email'],
-                subjectTemplate: (string) $validated['subject'],
-                messageBody: (string) $validated['message'],
+                subjectTemplate: $data->subject,
+                messageBody: $data->message,
                 slug: $slug,
                 variables: [
                     'customer_name' => $recipient['name'],
@@ -272,12 +237,12 @@ class EmailSystemController extends Controller
             }
         }
 
-        $audit->log($business, $request->user(), "email.{$type}_sent", $business, [
-            'audience' => $audience,
+        $audit->log($business, $request->user(), "email.{$data->type}_sent", $business, [
+            'audience' => $data->audience,
             'total_recipients' => count($recipients),
             'sent_count' => $sentCount,
             'failed_count' => $failedCount,
-            'subject' => $validated['subject'],
+            'subject' => $data->subject,
         ], $request->ip());
 
         return response()->json([
@@ -294,12 +259,9 @@ class EmailSystemController extends Controller
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'templates.view');
 
-        $logs = EmailLog::where('business_id', $business->id)
-            ->latest('id')
-            ->limit(100)
-            ->get();
-
-        return response()->json(['logs' => $logs]);
+        return response()->json([
+            'logs' => $this->emailTemplates->queries()->latestLogsForBusiness($business->id),
+        ]);
     }
 
     /**
