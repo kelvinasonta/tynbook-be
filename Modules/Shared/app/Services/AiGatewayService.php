@@ -5,6 +5,7 @@ namespace Modules\Shared\Services;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Modules\Shared\Support\SecurityHelpers;
 use RuntimeException;
 use Throwable;
 
@@ -78,9 +79,13 @@ class AiGatewayService
                 'latency_ms' => (int) round((microtime(true) - $startedAt) * 1000),
             ];
         } catch (Throwable $e) {
+            $safeErr = SecurityHelpers::redactSecrets($e->getMessage(), [
+                (string) config('services.ai.gemini.api_key'),
+                (string) config('services.ai.openai.api_key'),
+            ]);
             Log::warning('TynBook AI gateway call failed; falling back to local parser.', [
                 'provider' => $provider,
-                'error' => Str::limit($e->getMessage(), 300),
+                'error' => Str::limit($safeErr, 300),
             ]);
 
             return null;
