@@ -19,6 +19,7 @@ class InvoiceChaserMail extends Mailable
         public readonly Invoice $invoice,
         public readonly string $messageBody,
         public readonly string $paymentLink,
+        public readonly ?string $templateSlug = null,
     ) {}
 
     public function envelope(): Envelope
@@ -53,7 +54,18 @@ class InvoiceChaserMail extends Mailable
             ? (int) $this->invoice->due_date->diffInDays(now())
             : 0;
 
-        return app(EmailTemplateService::class)->render('invoice_chaser', [
+        $slug = $this->templateSlug;
+        if ($slug === null) {
+            if ($this->invoice->due_date && $this->invoice->due_date->isFuture()) {
+                $slug = 'invoice_due_soon';
+            } elseif ($daysOverdue >= 14) {
+                $slug = 'invoice_final_notice';
+            } else {
+                $slug = 'invoice_chaser';
+            }
+        }
+
+        return app(EmailTemplateService::class)->render($slug, [
             'customer_name' => $this->invoice->customer?->name ?? 'Valued Customer',
             'business_name' => $this->invoice->business?->name ?? 'TynBook',
             'invoice_number' => $this->invoice->invoice_number,
