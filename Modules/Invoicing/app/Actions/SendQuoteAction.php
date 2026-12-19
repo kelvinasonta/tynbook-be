@@ -55,7 +55,8 @@ class SendQuoteAction
                         $subject,
                         $safeBody,
                         $pdfBytes,
-                        strtolower($quote->invoice_number).'.pdf'
+                        strtolower($quote->invoice_number).'.pdf',
+                        'quote_sent',
                     ));
                     $emailSent = true;
                 } catch (Throwable) {

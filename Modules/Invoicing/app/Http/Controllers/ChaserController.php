@@ -59,6 +59,7 @@ class ChaserController extends Controller
         }
 
         $validated = $request->validated();
+        $isActivating = ! empty($validated['is_active']);
 
         if (
             in_array($validated['channel'] ?? null, ['whatsapp', 'sms'], true)
@@ -86,6 +87,7 @@ class ChaserController extends Controller
         $this->authorizePermission($request, $business, 'templates.edit');
 
         $validated = $request->validated();
+        $isActivating = ! empty($validated['is_active']);
 
         if (! $entitlements->canCreateCustomChaserRules($business)) {
             if (array_diff(array_keys($validated), ['is_active']) !== []) {
@@ -106,8 +108,8 @@ class ChaserController extends Controller
                 ], 402);
             }
         } elseif (
-            array_key_exists('channel', $validated)
-            && in_array($validated['channel'], ['whatsapp', 'sms'], true)
+            in_array($validated['channel'] ?? $chaserRule->channel, ['whatsapp', 'sms'], true)
+            && ($isActivating || array_key_exists('channel', $validated))
             && ! $entitlements->canUseWhatsappSmsChasers($business)
         ) {
             return response()->json([
