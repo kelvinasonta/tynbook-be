@@ -48,21 +48,26 @@ class UpdateBusinessAction
             SecurityHelpers::assertSafeOutboundUrl($validated['einvoice_endpoint_url']);
         }
 
-        if (array_key_exists('einvoice_api_secret', $validated) && trim((string) $validated['einvoice_api_secret']) === '') {
-            unset($validated['einvoice_api_secret']);
-        }
+        $secretPairs = [
+            'paystack_secret_key' => 'clear_paystack_secret_key',
+            'bachs_secret_key' => 'clear_bachs_secret_key',
+            'bachs_webhook_secret' => 'clear_bachs_secret_key',
+            'einvoice_api_secret' => null,
+        ];
 
-        if (! empty($validated['clear_paystack_secret_key'])) {
-            $validated['paystack_secret_key'] = null;
-        } elseif (array_key_exists('paystack_secret_key', $validated)) {
-            $trimmedSecret = trim((string) $validated['paystack_secret_key']);
-            if ($trimmedSecret === '') {
-                unset($validated['paystack_secret_key']);
-            } else {
-                $validated['paystack_secret_key'] = $trimmedSecret;
+        foreach ($secretPairs as $field => $clearFlag) {
+            if ($clearFlag !== null && ! empty($validated[$clearFlag])) {
+                $validated[$field] = null;
+            } elseif (array_key_exists($field, $validated)) {
+                $trimmed = trim((string) $validated[$field]);
+                if ($trimmed === '') {
+                    unset($validated[$field]);
+                } else {
+                    $validated[$field] = $trimmed;
+                }
             }
         }
-        unset($validated['clear_paystack_secret_key']);
+        unset($validated['clear_paystack_secret_key'], $validated['clear_bachs_secret_key']);
 
         $before = $business->only(self::TRACKED_FIELDS);
 

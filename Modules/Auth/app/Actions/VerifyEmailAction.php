@@ -4,6 +4,7 @@ namespace Modules\Auth\Actions;
 
 use Illuminate\Support\Facades\Hash;
 use Modules\Auth\Data\VerifyEmailData;
+use Modules\Auth\Events\EmailVerifiedEvent;
 use Modules\Auth\Exceptions\ExpiredVerificationCodeException;
 use Modules\Auth\Exceptions\InvalidEmailVerificationRequestException;
 use Modules\Auth\Exceptions\InvalidVerificationCodeException;
@@ -59,6 +60,9 @@ class VerifyEmailAction
         $user->markEmailAsVerified();
         $this->cache->forget($key);
 
-        return $user->fresh();
+        $freshUser = $user->fresh();
+        EmailVerifiedEvent::dispatch($freshUser);
+
+        return $freshUser;
     }
 }
