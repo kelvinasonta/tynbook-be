@@ -10,6 +10,7 @@ use Modules\Shared\Models\Tenant\Lead;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Notifications\Services\InAppNotificationService;
+use Modules\Subscription\Services\EntitlementService;
 use Modules\Workspace\Services\WorkflowEngineService;
 use Illuminate\Support\Facades\DB;
 
@@ -19,6 +20,7 @@ class ConvertLeadToCustomerAction
         private readonly WorkflowEngineService $workflows,
         private readonly AuditLogger $audit,
         private readonly InAppNotificationService $notifications,
+        private readonly EntitlementService $entitlements,
     ) {}
 
     /**
@@ -39,6 +41,11 @@ class ConvertLeadToCustomerAction
             }
 
             $customer = DB::transaction(function () use ($business, $lead, $validated): Customer {
+                Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
+                if (! $this->entitlements->canCreateCustomer($business)) {
+                    abort(402, 'Customer limit reached on your current plan. Upgrade to add more customers.');
+                }
+
                 return Customer::create([
                     'business_id' => $business->id,
                     'name' => $validated['name'] ?? $lead->name,

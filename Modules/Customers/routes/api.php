@@ -15,6 +15,7 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/customers/export', [CustomerController::class, 'export']);
     Route::post('/customers/import/inspect', [CustomerController::class, 'inspectImport']);
     Route::post('/customers/import', [CustomerController::class, 'import']);
+    Route::post('/customers/bulk-delete', [CustomerController::class, 'bulkDestroy']);
     Route::apiResource('customers', CustomerController::class);
     Route::post('/customers/{customer}/credit-check', [CustomerController::class, 'creditCheck']);
 
