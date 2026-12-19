@@ -47,6 +47,8 @@ class CancelSubscriptionAction
             'plan_renews_at' => $updatedBusiness->plan_renews_at?->toIso8601String(),
         ], $ipAddress);
 
+        \Modules\Subscription\Events\SubscriptionCancelledEvent::dispatch($updatedBusiness, $previousPlan);
+
         return response()->json([
             'status' => $immediate ? 'cancelled_immediately' : 'cancelled_at_period_end',
             'business' => new BusinessResource($updatedBusiness),

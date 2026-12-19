@@ -440,4 +440,113 @@ class BusinessOsAndSuperAdminTest extends TestCase
         $this->getJson('/api/admin/analytics')->assertOk();
         $this->postJson('/api/admin/maintenance', ['enabled' => false])->assertOk();
     }
+
+    public function test_document_vault_hardens_uploads_and_blocks_videos_archives_and_spoofed_executables(): void
+    {
+        [$owner, $company] = $this->registerCompany('vaultmedia@tynbook.ng', 'Vault Media Ltd');
+        $company->forceFill([
+            'enabled_modules' => ['finance', 'crm', 'sales_orders', 'inventory', 'workforce', 'operations', 'documents', 'communications', 'workflows', 'bi'],
+        ])->save();
+
+        Sanctum::actingAs($owner);
+
+        // 1. Valid PDF succeeds and downloads with attachment + nosniff
+        $pdfRes = $this->postJson('/api/documents', [
+            'title' => 'Tax Clearance',
+            'folder' => 'compliance',
+            'file' => UploadedFile::fake()->create('tcc.pdf', 120, 'application/pdf'),
+        ])->assertCreated();
+
+        $dlPdf = $this->get('/api/documents/'.$pdfRes->json('document.id').'/download')->assertOk();
+        $dlPdf->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('attachment;', (string) $dlPdf->headers->get('Content-Disposition'));
+
+        // 2. ZIP / RAR archives rejected on MVP allowlist
+        $zipTmp = tempnam(sys_get_temp_dir(), 'vault_zip_');
+        $zip = new \ZipArchive;
+        $zip->open($zipTmp, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('readme.txt', 'TynBook archive');
+        $zip->close();
+        $zipBytes = (string) file_get_contents($zipTmp);
+        @unlink($zipTmp);
+
+        $this->postJson('/api/documents', [
+            'title' => 'Monthly Archive',
+            'folder' => 'compliance',
+            'file' => UploadedFile::fake()->createWithContent('monthly-backup.zip', $zipBytes),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['file']);
+
+        $this->postJson('/api/documents', [
+            'title' => 'Vendor RAR',
+            'folder' => 'general',
+            'file' => UploadedFile::fake()->createWithContent('vendor.rar', "Rar!\x1a\x07\x00".str_repeat("\x00", 32)),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['file']);
+
+        // 3. Videos rejected on MVP allowlist
+        $mp4Header = "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom".str_repeat("\x00", 32);
+        $this->postJson('/api/documents', [
+            'title' => 'Onboarding Walkthrough',
+            'folder' => 'hr',
+            'file' => UploadedFile::fake()->createWithContent('onboarding.mp4', $mp4Header),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['file']);
+
+        // 4. Spoofed .php disguised with PDF magic bytes must be rejected by extensions rule
+        $this->postJson('/api/documents', [
+            'title' => 'Spoofed PHP',
+            'folder' => 'general',
+            'file' => UploadedFile::fake()->createWithContent('shell.php', '%PDF-1.4 fake'),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['file']);
+
+        // 5. HTML / SVG must be rejected
+        $this->postJson('/api/documents', [
+            'title' => 'HTML Payload',
+            'folder' => 'general',
+            'file' => UploadedFile::fake()->createWithContent('phish.html', '<html><script>alert(1)</script></html>'),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['file']);
+
+        // 6. Plan storage quotas: Starter (1 GB), Growth/Business (10 GB), Scale/Enterprise (50 GB)
+        $this->getJson('/api/documents')
+            ->assertOk()
+            ->assertJsonPath('storage.limit_bytes', 1_073_741_824);
+
+        // Simulate Starter workspace already at 1 GB - 10 bytes
+        \Modules\Shared\Models\Tenant\CompanyDocument::create([
+            'title' => 'Large Historical Archive',
+            'folder' => 'compliance',
+            'original_name' => 'large.pdf',
+            'mime_type' => 'application/pdf',
+            'size_bytes' => 1_073_741_814,
+            'storage_path' => "tenants/{$company->id}/documents/large.pdf",
+            'uploaded_by' => $owner->id,
+        ]);
+
+        // Next upload exceeds 1 GB on Starter -> 402
+        $this->postJson('/api/documents', [
+            'title' => 'Over Quota PDF',
+            'folder' => 'general',
+            'file' => UploadedFile::fake()->create('over.pdf', 50, 'application/pdf'),
+        ])->assertStatus(402);
+
+        // Upgrade to Growth (business) -> 10 GB quota, upload succeeds
+        $owner->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();
+        $company->forceFill(['plan' => 'growth', 'subscription_status' => 'active'])->save();
+
+        $this->getJson('/api/documents')
+            ->assertOk()
+            ->assertJsonPath('storage.limit_bytes', 10_737_418_240);
+
+        $this->postJson('/api/documents', [
+            'title' => 'Now Allowed PDF',
+            'folder' => 'general',
+            'file' => UploadedFile::fake()->create('allowed.pdf', 50, 'application/pdf'),
+        ])->assertCreated();
+
+        // Scale (enterprise) -> 50 GB quota
+        $owner->forceFill(['plan' => 'scale', 'subscription_status' => 'active'])->save();
+        $company->forceFill(['plan' => 'scale', 'subscription_status' => 'active'])->save();
+
+        $this->getJson('/api/documents')
+            ->assertOk()
+            ->assertJsonPath('storage.limit_bytes', 53_687_091_200);
+    }
 }

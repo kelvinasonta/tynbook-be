@@ -44,9 +44,10 @@ class OrganizationController extends Controller
         \Modules\Subscription\Services\EntitlementService $entitlements,
     ): JsonResponse {
         $user = $request->user();
-        $active = $user->activeBusiness();
-        if ($active && $user->ownedBusinesses()->count() >= 1) {
-            if (! $entitlements->canUseFeature($active, 'multi_org')) {
+        $ownedCount = $user->ownedBusinesses()->count();
+        $ownedSource = $user->ownedBusinesses()->first();
+        if ($ownedCount >= 1 && $ownedSource) {
+            if (! $entitlements->canUseFeature($ownedSource, 'multi_org')) {
                 return response()->json([
                     'code' => 'plan_upgrade_required',
                     'required_plan' => 'enterprise',
@@ -54,13 +55,12 @@ class OrganizationController extends Controller
                 ], 402);
             }
 
-            $limit = $entitlements->workspacesLimitFor($active);
-            $currentCount = $user->ownedBusinesses()->count();
-            if ($limit !== null && $currentCount >= $limit) {
+            $limit = $entitlements->workspacesLimitFor($ownedSource);
+            if ($limit !== null && $ownedCount >= $limit) {
                 return response()->json([
                     'code' => 'workspace_limit_reached',
                     'limit' => $limit,
-                    'current' => $currentCount,
+                    'current' => $ownedCount,
                     'message' => "Your Enterprise plan includes up to {$limit} workspaces. Contact our onboarding team to add more entities.",
                 ], 402);
             }
@@ -217,5 +217,6 @@ class OrganizationController extends Controller
     {
         abort_if($organization->status === 'suspended', 403, 'This organization has been suspended by platform administration.');
         abort_if($organization->status === 'archived', 403, 'This organization has been archived.');
+        abort_if($organization->status === 'plan_locked', 402, 'This organization is locked under your current plan. Upgrade to Enterprise to regain access.');
     }
 }

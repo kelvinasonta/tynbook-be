@@ -13,8 +13,7 @@ return [
     'notifications' => (bool) env('FEATURE_NOTIFICATIONS', true),
     'subscription' => (bool) env('FEATURE_SUBSCRIPTION', true),
 
-    // Flagged off for Invoice MVP
-    'finance' => (bool) env('FEATURE_FINANCE', false),
+    'finance' => (bool) env('FEATURE_FINANCE', true),
     'operations' => (bool) env('FEATURE_OPERATIONS', false),
     'inventory' => (bool) env('FEATURE_INVENTORY', false),
     'crm' => (bool) env('FEATURE_CRM', false),

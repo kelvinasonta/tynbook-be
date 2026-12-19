@@ -2,17 +2,20 @@
 
 namespace Modules\Workspace\Actions;
 
-use Modules\Workspace\Models\Business;
-use Modules\Workspace\Models\TeamInvitation;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Subscription\Services\EntitlementService;
+use Modules\Workspace\Models\Business;
+use Modules\Workspace\Models\TeamInvitation;
 use Modules\Workspace\Services\TeamService;
-use Illuminate\Support\Str;
 
 class ResendInvitationAction
 {
     public function __construct(
         private readonly TeamService $teamService,
+        private readonly EntitlementService $entitlements,
         private readonly AuditLogger $audit,
     ) {}
 
@@ -30,17 +33,34 @@ class ResendInvitationAction
             abort(422, 'Only pending or expired invitations can be resent.');
         }
 
-        $updates = [
-            'status' => TeamInvitation::STATUS_PENDING,
-            'expires_at' => now()->addDays(7),
-            'last_sent_at' => now(),
-        ];
+        DB::transaction(function () use ($business, $invitation): void {
+            /** @var Business $lockedBusiness */
+            $lockedBusiness = Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
 
-        if ($invitation->status === TeamInvitation::STATUS_EXPIRED || ($invitation->expires_at && $invitation->expires_at->isPast())) {
-            $updates['token'] = Str::random(48);
-        }
+            $email = strtolower(trim((string) $invitation->email));
+            if ($lockedBusiness->users()->whereRaw('LOWER(users.email) = ?', [$email])->exists()) {
+                abort(422, 'This user is already a member of this organization.');
+            }
 
-        $invitation->update($updates);
+            $isExpired = $invitation->status === TeamInvitation::STATUS_EXPIRED
+                || ($invitation->expires_at && $invitation->expires_at->isPast());
+
+            if ($isExpired && ! $this->entitlements->canInviteMember($lockedBusiness)) {
+                abort(402, 'Team member limit reached on your current plan. Upgrade to add more members.');
+            }
+
+            $updates = [
+                'status' => TeamInvitation::STATUS_PENDING,
+                'expires_at' => now()->addDays(7),
+                'last_sent_at' => now(),
+            ];
+
+            if ($isExpired) {
+                $updates['token'] = Str::random(48);
+            }
+
+            $invitation->update($updates);
+        });
 
         $emailSent = false;
         $acceptUrl = $this->teamService->dispatchInvitationEmail(
