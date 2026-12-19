@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use Modules\Customers\Actions\BulkDeleteCustomersAction;
 use Modules\Customers\Data\CreditCheckData;
 use Modules\Customers\Data\CustomerData;
 use Modules\Customers\Data\ExportCustomersData;
 use Modules\Customers\Data\ImportCustomersData;
+use Modules\Customers\Http\Requests\BulkDeleteCustomersRequest;
 use Modules\Customers\Http\Requests\CreditCheckRequest;
 use Modules\Customers\Http\Requests\ExportCustomersRequest;
 use Modules\Customers\Http\Requests\ImportCustomersRequest;
@@ -178,5 +180,30 @@ class CustomerController extends Controller
         }
 
         return response()->json(['message' => 'Customer deleted.']);
+    }
+
+    public function bulkDestroy(
+        BulkDeleteCustomersRequest $request,
+        BulkDeleteCustomersAction $action,
+    ): JsonResponse {
+        $business = $this->business($request);
+        $this->authorizePermission($request, $business, 'customers.delete');
+
+        $result = $action->execute(
+            $business,
+            $request->user(),
+            $request->validated('ids'),
+            $request->ip(),
+        );
+
+        $msg = "Deleted {$result['deleted_count']} customer(s).";
+        if ($result['skipped_count'] > 0) {
+            $msg .= " Skipped {$result['skipped_count']} with existing invoices or quotes.";
+        }
+
+        return response()->json([
+            'message' => $msg,
+            ...$result,
+        ]);
     }
 }
