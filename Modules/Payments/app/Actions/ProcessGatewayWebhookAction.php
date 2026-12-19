@@ -70,6 +70,8 @@ class ProcessGatewayWebhookAction
                     'event' => $event,
                 ]);
 
+                \Modules\Subscription\Events\SubscriptionActivatedEvent::dispatch($updatedBusiness, $subPayment);
+
                 return response()->json(['status' => 'processed', 'scope' => 'subscription']);
             }
         }

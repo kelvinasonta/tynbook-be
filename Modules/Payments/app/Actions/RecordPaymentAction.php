@@ -101,11 +101,16 @@ class RecordPaymentAction
             'receipt_number' => $payment->receipt?->receipt_number,
         ], $ipAddress);
 
+        $freshInvoice = $invoice->fresh(['customer', 'items', 'payments.receipt']);
+        if ($payment->status === Payment::STATUS_CONFIRMED && $freshInvoice && (int) $freshInvoice->balance_kobo > 0) {
+            \Modules\Payments\Events\PartialPaymentRecordedEvent::dispatch($business, $freshInvoice, $payment, $frontendUrl);
+        }
+
         return [
             'payment' => $payment->load(['customer:id,name,company_name', 'receipt']),
             'receipt' => $confirmation['receipt'] ?? $payment->receipt,
             'confirmations' => $confirmation['results'] ?? null,
-            'invoice' => $invoice->fresh(['customer', 'items', 'payments.receipt']),
+            'invoice' => $freshInvoice,
         ];
     }
 }

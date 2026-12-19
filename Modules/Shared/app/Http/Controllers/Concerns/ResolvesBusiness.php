@@ -44,6 +44,7 @@ trait ResolvesBusiness
 
             abort_if($business->status === 'suspended', 403, 'This organization has been suspended by platform administration.');
             abort_if($business->status === 'archived', 403, 'This organization has been archived.');
+            abort_if($business->status === 'plan_locked', 402, 'This organization is locked under your current plan. Upgrade to Enterprise to regain access.');
 
             return app(TenantDatabaseManager::class)->ensureProvisioned($business);
         }
@@ -51,8 +52,15 @@ trait ResolvesBusiness
         $business = $user->activeBusiness();
 
         abort_if(! $business, 404, 'No active business workspace found.');
+        abort_if(
+            $user->isSuspendedInBusiness($business->id),
+            403,
+            'Your membership in this organization has been suspended.'
+        );
+        abort_if(! $user->belongsToBusiness($business->id), 403, 'You do not have access to this organization.');
         abort_if($business->status === 'suspended', 403, 'This organization has been suspended by platform administration.');
         abort_if($business->status === 'archived', 403, 'This organization has been archived.');
+        abort_if($business->status === 'plan_locked', 402, 'This organization is locked under your current plan. Upgrade to Enterprise to regain access.');
 
         return app(TenantDatabaseManager::class)->ensureProvisioned($business);
     }

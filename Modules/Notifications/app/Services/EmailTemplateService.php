@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Modules\Notifications\Actions\EmailTemplateQueryAction;
 use Modules\Notifications\Mail\DatabaseTemplateMail;
+use Modules\Notifications\Mail\QueuedTemplatedMail;
 use Modules\Notifications\Models\EmailLog;
 use Modules\Notifications\Models\EmailTemplate;
 use Modules\Shared\Support\SecurityHelpers;
@@ -180,6 +181,174 @@ class EmailTemplateService
                 'body_html' => '<p>Hello {{user_name}},</p><p>This is a confirmation that the password for your TynBook account was changed on <strong>{{changed_at}}</strong> (IP: <code>{{ip_address}}</code>).</p><p>If you made this change, no further action is needed.</p><p style="margin-top:16px;font-size:13px;color:#B42318;"><strong>Didn&apos;t make this change?</strong> Reset your password immediately to secure your account:</p><p style="margin-top:14px;"><a href="{{reset_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Secure My Account</a></p>',
                 'variables' => ['user_name', 'changed_at', 'ip_address', 'reset_url'],
             ],
+            [
+                'slug' => 'new_device_login',
+                'name' => 'New Device Sign-In Alert',
+                'category' => 'system',
+                'subject' => 'New sign-in detected on your TynBook account',
+                'body_html' => '<p>Hello {{user_name}},</p><p>We noticed a sign-in to your account from a new device or IP address:</p><div style="margin:14px 0;padding:12px 14px;background:#F9FAFB;border:1px solid #EAECF0;border-radius:8px;font-size:13px;"><div><strong>Device:</strong> {{device_label}}</div><div><strong>IP Address:</strong> {{ip_address}}</div><div><strong>Time:</strong> {{logged_in_at}}</div></div><p>If this was you, no action is needed. If you do not recognize this sign-in, reset your password immediately:</p><p style="margin-top:14px;"><a href="{{security_url}}" style="display:inline-block;background:#B42318;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Secure My Account</a></p>',
+                'variables' => ['user_name', 'device_label', 'ip_address', 'logged_in_at', 'security_url'],
+            ],
+            [
+                'slug' => 'welcome_user',
+                'name' => 'Welcome to TynBook',
+                'category' => 'system',
+                'subject' => 'Welcome to TynBook, {{user_name}}!',
+                'body_html' => '<p>Hello {{user_name}},</p><p>Your email address is verified and your TynBook account is ready.</p><p>You can now create or manage your workspace, issue compliant invoices, and track payments in real time.</p><p style="margin-top:20px;"><a href="{{dashboard_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Open Dashboard</a></p>',
+                'variables' => ['user_name', 'dashboard_url'],
+            ],
+            [
+                'slug' => 'two_factor_changed',
+                'name' => 'Two-Factor Authentication Updated',
+                'category' => 'system',
+                'subject' => 'Two-factor authentication {{status_label}} on your TynBook account',
+                'body_html' => '<p>Hello {{user_name}},</p><p>Two-factor authentication (2FA) was <strong>{{status_label}}</strong> on your TynBook account on <strong>{{changed_at}}</strong> (IP: <code>{{ip_address}}</code>).</p><p>If you did not authorize this change, secure your account immediately:</p><p style="margin-top:14px;"><a href="{{security_url}}" style="display:inline-block;background:#B42318;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Secure My Account</a></p>',
+                'variables' => ['user_name', 'status_label', 'changed_at', 'ip_address', 'security_url'],
+            ],
+            [
+                'slug' => 'account_status_changed',
+                'name' => 'Account Status Update',
+                'category' => 'system',
+                'subject' => 'Your TynBook account has been {{status_label}}',
+                'body_html' => '<p>Hello {{user_name}},</p><p>Your TynBook account status was updated to <strong>{{status_label}}</strong>.</p><p>{{reason}}</p><p>If you believe this is a mistake, please contact support at <a href="mailto:{{support_email}}">{{support_email}}</a>.</p>',
+                'variables' => ['user_name', 'status_label', 'reason', 'support_email'],
+            ],
+            [
+                'slug' => 'approval_decided',
+                'name' => 'Approval Decision Notification',
+                'category' => 'system',
+                'subject' => '{{subject_title}} was {{decision}} · {{business_name}}',
+                'body_html' => '<p>Hello {{requester_name}},</p><p>Your approval request for <strong>{{subject_title}}</strong> was <strong>{{decision}}</strong> by <strong>{{decider_name}}</strong>.</p><p>{{decision_note}}</p><p style="margin-top:20px;"><a href="{{approval_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View Details</a></p>',
+                'variables' => ['requester_name', 'decider_name', 'business_name', 'subject_title', 'decision', 'decision_note', 'approval_url'],
+            ],
+            [
+                'slug' => 'team_invitation_accepted',
+                'name' => 'Team Invitation Accepted',
+                'category' => 'system',
+                'subject' => '{{member_name}} joined {{business_name}} on TynBook',
+                'body_html' => '<p>Hello {{owner_name}},</p><p><strong>{{member_name}}</strong> ({{member_email}}) accepted your invitation and joined <strong>{{business_name}}</strong> as <strong>{{role_name}}</strong>.</p><p style="margin-top:20px;"><a href="{{team_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Manage Team</a></p>',
+                'variables' => ['owner_name', 'member_name', 'member_email', 'business_name', 'role_name', 'team_url'],
+            ],
+            [
+                'slug' => 'team_member_updated',
+                'name' => 'Team Role or Access Updated',
+                'category' => 'system',
+                'subject' => 'Your access on {{business_name}} was updated',
+                'body_html' => '<p>Hello {{member_name}},</p><p><strong>{{actor_name}}</strong> updated your membership on <strong>{{business_name}}</strong>: <strong>{{change_summary}}</strong>.</p><p style="margin-top:20px;"><a href="{{workspace_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Open Workspace</a></p>',
+                'variables' => ['member_name', 'actor_name', 'business_name', 'change_summary', 'workspace_url'],
+            ],
+            [
+                'slug' => 'workflow_notification',
+                'name' => 'Automated Workflow Alert',
+                'category' => 'system',
+                'subject' => '[{{business_name}}] Workflow Alert: {{rule_name}}',
+                'body_html' => '<p>Hello,</p><p>Automation rule <strong>{{rule_name}}</strong> triggered for event <code>{{event_key}}</code> in <strong>{{business_name}}</strong>:</p><p>{{message}}</p>',
+                'variables' => ['business_name', 'rule_name', 'event_key', 'message'],
+            ],
+            [
+                'slug' => 'payment_proof_alert',
+                'name' => 'Bank Transfer Proof Alert (Internal)',
+                'category' => 'transactional',
+                'subject' => 'Verify Transfer Proof: {{invoice_number}} ({{amount}}) · {{business_name}}',
+                'body_html' => '<p>Hello {{recipient_name}},</p><p><strong>{{customer_name}}</strong> submitted bank transfer proof of <strong>{{amount}}</strong> (Ref: <strong>{{reference}}</strong>) for invoice <strong>{{invoice_number}}</strong>.</p><p>Please review and verify the settlement in your Payments queue:</p><p style="margin-top:20px;"><a href="{{payments_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Review Payment</a></p>',
+                'variables' => ['recipient_name', 'customer_name', 'business_name', 'invoice_number', 'amount', 'reference', 'payments_url'],
+            ],
+            [
+                'slug' => 'payment_failed_or_rejected',
+                'name' => 'Payment Failed or Proof Rejected',
+                'category' => 'transactional',
+                'subject' => 'Action Required: Payment Update for Invoice {{invoice_number}}',
+                'body_html' => '<p>Hello {{customer_name}},</p><p>Your recent payment attempt of <strong>{{amount}}</strong> (Ref: <strong>{{reference}}</strong>) for invoice <strong>{{invoice_number}}</strong> could not be confirmed.</p><p>Reason: {{reason}}</p><p style="margin-top:20px;"><a href="{{payment_link}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Retry Payment</a></p>',
+                'variables' => ['customer_name', 'business_name', 'invoice_number', 'amount', 'reference', 'reason', 'payment_link'],
+            ],
+            [
+                'slug' => 'invoice_voided',
+                'name' => 'Invoice Voided Notice',
+                'category' => 'transactional',
+                'subject' => 'Invoice {{invoice_number}} from {{business_name}} has been voided',
+                'body_html' => '<p>Hello {{customer_name}},</p><p>Please note that invoice <strong>{{invoice_number}}</strong> ({{amount}}) from <strong>{{business_name}}</strong> has been voided and no payment is required.</p><p>Reason: {{reason}}</p>',
+                'variables' => ['customer_name', 'business_name', 'invoice_number', 'amount', 'reason'],
+            ],
+            [
+                'slug' => 'quote_responded',
+                'name' => 'Quotation Response Notification',
+                'category' => 'transactional',
+                'subject' => 'Quotation {{quote_number}} was {{decision}} by {{customer_name}}',
+                'body_html' => '<p>Hello {{owner_name}},</p><p><strong>{{customer_name}}</strong> has <strong>{{decision}}</strong> quotation <strong>{{quote_number}}</strong> ({{amount}}).</p><p>{{note}}</p><p style="margin-top:20px;"><a href="{{quote_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View Quotation</a></p>',
+                'variables' => ['owner_name', 'customer_name', 'business_name', 'quote_number', 'amount', 'decision', 'note', 'quote_url'],
+            ],
+            [
+                'slug' => 'expense_decided',
+                'name' => 'Expense Decision Notification',
+                'category' => 'system',
+                'subject' => 'Expense {{expense_title}} ({{amount}}) was {{decision}}',
+                'body_html' => '<p>Hello {{requester_name}},</p><p>Your expense submission <strong>{{expense_title}}</strong> for <strong>{{amount}}</strong> in <strong>{{business_name}}</strong> was <strong>{{decision}}</strong> by <strong>{{decider_name}}</strong>.</p><p>{{note}}</p><p style="margin-top:20px;"><a href="{{finance_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View Expenses</a></p>',
+                'variables' => ['requester_name', 'decider_name', 'business_name', 'expense_title', 'amount', 'decision', 'note', 'finance_url'],
+            ],
+            [
+                'slug' => 'subscription_payment_failed',
+                'name' => 'Subscription Payment Failed / Grace Period',
+                'category' => 'billing',
+                'subject' => 'Action Required: {{plan_name}} Subscription Payment Failed · {{business_name}}',
+                'body_html' => '<p>Hello {{customer_name}},</p><p>We could not process your <strong>{{plan_name}}</strong> subscription payment ({{amount}}) for <strong>{{business_name}}</strong>.</p><p>Your workspace is in a grace period until <strong>{{grace_until}}</strong>. Please update billing to avoid service interruption:</p><p style="margin-top:20px;"><a href="{{billing_url}}" style="display:inline-block;background:#B42318;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Update Billing</a></p>',
+                'variables' => ['customer_name', 'business_name', 'plan_name', 'amount', 'grace_until', 'billing_url'],
+            ],
+            [
+                'slug' => 'subscription_trial_ending',
+                'name' => 'Subscription Trial Ending Soon',
+                'category' => 'billing',
+                'subject' => 'Your {{plan_name}} trial ends on {{trial_ends_at}} · {{business_name}}',
+                'body_html' => '<p>Hello {{customer_name}},</p><p>Your <strong>{{plan_name}}</strong> trial for <strong>{{business_name}}</strong> ends on <strong>{{trial_ends_at}}</strong>.</p><p>Choose a plan to keep all premium features active without interruption:</p><p style="margin-top:20px;"><a href="{{billing_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Manage Subscription</a></p>',
+                'variables' => ['customer_name', 'business_name', 'plan_name', 'trial_ends_at', 'billing_url'],
+            ],
+            [
+                'slug' => 'subscription_cancelled',
+                'name' => 'Subscription Cancelled',
+                'category' => 'billing',
+                'subject' => 'Subscription Cancelled · {{business_name}}',
+                'body_html' => '<p>Hello {{customer_name}},</p><p>Your <strong>{{plan_name}}</strong> subscription for <strong>{{business_name}}</strong> has been cancelled and will remain accessible until <strong>{{ends_at}}</strong>.</p><p>You can reactivate anytime from Workspace Billing:</p><p style="margin-top:20px;"><a href="{{billing_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View Billing</a></p>',
+                'variables' => ['customer_name', 'business_name', 'plan_name', 'ends_at', 'billing_url'],
+            ],
+            [
+                'slug' => 'subscription_downgraded',
+                'name' => 'Subscription Plan Downgraded',
+                'category' => 'billing',
+                'subject' => 'Plan Changed to {{new_plan}} · {{business_name}}',
+                'body_html' => '<p>Hello {{customer_name}},</p><p>Your workspace <strong>{{business_name}}</strong> has been moved from <strong>{{old_plan}}</strong> to <strong>{{new_plan}}</strong>.</p><p style="margin-top:20px;"><a href="{{billing_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View Billing</a></p>',
+                'variables' => ['customer_name', 'business_name', 'old_plan', 'new_plan', 'billing_url'],
+            ],
+            [
+                'slug' => 'support_ticket_created',
+                'name' => 'Support Ticket Received',
+                'category' => 'system',
+                'subject' => '[{{ticket_number}}] We received your support request',
+                'body_html' => '<p>Hello {{user_name}},</p><p>We received your support ticket <strong>{{ticket_number}}</strong> (<strong>{{subject}}</strong>) for <strong>{{business_name}}</strong>.</p><p>Our team will review and respond shortly.</p><p style="margin-top:20px;"><a href="{{ticket_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View Ticket</a></p>',
+                'variables' => ['user_name', 'business_name', 'ticket_number', 'subject', 'ticket_url'],
+            ],
+            [
+                'slug' => 'support_ticket_replied',
+                'name' => 'Support Ticket Reply',
+                'category' => 'system',
+                'subject' => 'Re: [{{ticket_number}}] {{subject}}',
+                'body_html' => '<p>Hello {{recipient_name}},</p><p><strong>{{replier_name}}</strong> replied to support ticket <strong>{{ticket_number}}</strong> (Status: <strong>{{status}}</strong>):</p><blockquote style="margin:14px 0;padding:10px 14px;border-left:3px solid #0B5D38;background:#F9FAFB;">{{reply_message}}</blockquote><p style="margin-top:20px;"><a href="{{ticket_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View &amp; Reply</a></p>',
+                'variables' => ['recipient_name', 'replier_name', 'ticket_number', 'subject', 'status', 'reply_message', 'ticket_url'],
+            ],
+            [
+                'slug' => 'data_export_ready',
+                'name' => 'Data Export Ready',
+                'category' => 'system',
+                'subject' => 'Your {{business_name}} data export is ready',
+                'body_html' => '<p>Hello {{user_name}},</p><p>Your workspace data export (<strong>{{filename}}</strong>) is ready for download.</p><p style="margin-top:20px;"><a href="{{download_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Download Export</a></p>',
+                'variables' => ['user_name', 'business_name', 'filename', 'download_url'],
+            ],
+            [
+                'slug' => 'data_export_failed',
+                'name' => 'Data Export Failed',
+                'category' => 'system',
+                'subject' => 'Your {{business_name}} data export failed',
+                'body_html' => '<p>Hello {{user_name}},</p><p>We could not complete your workspace data export for <strong>{{business_name}}</strong>.</p><p>Reason: {{error_message}}</p><p>Please try again from Data Ownership &amp; Exports.</p>',
+                'variables' => ['user_name', 'business_name', 'error_message'],
+            ],
         ];
     }
 
@@ -313,6 +482,59 @@ class EmailTemplateService
                 'status' => 'sent',
                 'sent_at' => now(),
             ])->save();
+        } catch (Throwable $e) {
+            $log->forceFill([
+                'status' => 'failed',
+                'error_message' => Str::limit(
+                    SecurityHelpers::redactSecrets($e->getMessage(), [
+                        (string) config('mail.mailers.smtp.password'),
+                    ]),
+                    500
+                ),
+            ])->save();
+        }
+
+        return $log->fresh();
+    }
+
+    /**
+     * Queue a templated email asynchronously and record an EmailLog entry.
+     *
+     * @param  array<string, mixed>  $variables
+     * @param  list<array{bytes: string, filename: string, mime: string}>  $attachments
+     * @param  list<string>  $rawKeys
+     */
+    public function queue(
+        string $toEmail,
+        string $slug,
+        array $variables,
+        ?int $businessId = null,
+        ?int $userId = null,
+        ?string $recipientName = null,
+        array $attachments = [],
+        array $rawKeys = [],
+    ): EmailLog {
+        $rendered = $this->render($slug, $variables, $businessId, $rawKeys);
+        $brandName = (string) ($variables['business_name'] ?? config('app.name', 'TynBook'));
+
+        $log = EmailLog::create([
+            'business_id' => $businessId,
+            'user_id' => $userId,
+            'template_slug' => $slug,
+            'recipient_email' => $toEmail,
+            'recipient_name' => $recipientName,
+            'subject' => $rendered['subject'],
+            'status' => 'queued',
+        ]);
+
+        try {
+            Mail::to($toEmail)->queue(new QueuedTemplatedMail(
+                emailSubject: $rendered['subject'],
+                renderedBodyHtml: $rendered['body_html'],
+                brandName: $brandName,
+                customAttachments: $attachments,
+                emailLogId: $log->id,
+            ));
         } catch (Throwable $e) {
             $log->forceFill([
                 'status' => 'failed',

@@ -16,12 +16,17 @@ class InvoiceEmailMail extends Mailable
 {
     use Queueable, SerializesModels;
 
+    /**
+     * @param  array<string, mixed>  $extraVariables
+     */
     public function __construct(
         public readonly Invoice $invoice,
         public readonly string $emailSubject,
         public readonly string $safeHtmlBody,
         public readonly string $pdfBytes,
         public readonly string $pdfFilename,
+        public readonly string $templateSlug = 'invoice_issued',
+        public readonly array $extraVariables = [],
     ) {}
 
     public function envelope(): Envelope
@@ -59,15 +64,18 @@ class InvoiceEmailMail extends Mailable
             ? "{$frontendBase}/i/{$this->invoice->public_token}"
             : $frontendBase;
 
-        return app(EmailTemplateService::class)->render('invoice_issued', [
+        return app(EmailTemplateService::class)->render($this->templateSlug, array_merge([
             'customer_name' => $this->invoice->customer?->name ?? 'Valued Customer',
             'business_name' => $this->invoice->business?->name ?? 'TynBook',
             'invoice_number' => $this->invoice->invoice_number,
+            'quote_number' => $this->invoice->invoice_number,
             'amount' => Money::formatNaira($this->invoice->total_kobo),
             'due_date' => $this->invoice->due_date?->format('d M Y') ?? '—',
+            'valid_until' => $this->invoice->valid_until?->format('d M Y') ?? $this->invoice->due_date?->format('d M Y') ?? '—',
             'payment_link' => $paymentLink,
+            'quote_link' => $paymentLink,
             'custom_message' => $this->safeHtmlBody,
-        ], $this->invoice->business_id, rawKeys: ['custom_message']);
+        ], $this->extraVariables), $this->invoice->business_id, rawKeys: ['custom_message']);
     }
 
     /**
