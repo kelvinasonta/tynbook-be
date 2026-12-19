@@ -265,10 +265,19 @@ class FinanceOsController extends Controller
         Request $request,
         int $expenseId,
         CreateInvoiceAction $invoiceAction,
+        \Modules\Subscription\Services\EntitlementService $entitlements,
     ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'invoices.create');
+
+        if (! $entitlements->canCreateInvoice($business)) {
+            $planName = (string) ($entitlements->planFor($business)['name'] ?? 'Starter');
+
+            return response()->json([
+                'message' => "Monthly invoice limit reached on your {$planName} plan. Upgrade your plan for higher limits.",
+            ], 402);
+        }
 
         $expense = Expense::findOrFail($expenseId);
         abort_if(! $expense->is_billable || ! $expense->customer_id, 422, 'Only billable expenses linked to a customer can be converted to an invoice.');
@@ -458,10 +467,17 @@ class FinanceOsController extends Controller
         UpdateRecurringBillRequest $request,
         string|int $billId,
         ManageFinanceRecordsAction $action,
+        \Modules\Subscription\Services\EntitlementService $entitlements,
     ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
+
+        if (! $entitlements->canUseRecurringInvoices($business)) {
+            return response()->json([
+                'message' => 'Recurring billing requires the Growth/Business or Enterprise plan.',
+            ], 402);
+        }
 
         $bill = $action->updateRecurringBill(
             $this->resolveRecurringBill($billId),
@@ -471,11 +487,20 @@ class FinanceOsController extends Controller
         return response()->json(['recurring_bill' => $bill]);
     }
 
-    public function toggleRecurringBill(Request $request, string|int $billId): JsonResponse
-    {
+    public function toggleRecurringBill(
+        Request $request,
+        string|int $billId,
+        \Modules\Subscription\Services\EntitlementService $entitlements,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
+
+        if (! $entitlements->canUseRecurringInvoices($business)) {
+            return response()->json([
+                'message' => 'Recurring billing requires the Growth/Business or Enterprise plan.',
+            ], 402);
+        }
 
         $bill = $this->resolveRecurringBill($billId);
         $bill->update(['is_active' => ! $bill->is_active]);
@@ -483,11 +508,21 @@ class FinanceOsController extends Controller
         return response()->json(['recurring_bill' => $bill->fresh()]);
     }
 
-    public function runRecurringBill(Request $request, string|int $billId, CreateExpenseAction $action): JsonResponse
-    {
+    public function runRecurringBill(
+        Request $request,
+        string|int $billId,
+        CreateExpenseAction $action,
+        \Modules\Subscription\Services\EntitlementService $entitlements,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.create');
+
+        if (! $entitlements->canUseRecurringInvoices($business)) {
+            return response()->json([
+                'message' => 'Recurring billing requires the Growth/Business or Enterprise plan.',
+            ], 402);
+        }
 
         $bill = $this->resolveRecurringBill($billId);
         if (! $bill->is_active) {

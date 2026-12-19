@@ -86,13 +86,13 @@ class QueryPublicCmsAction
                 'slug' => 'pricing',
                 'title' => 'Transparent Pricing in Naira',
                 'subtitle' => 'Start on Starter for ₦0/month and upgrade only when your team and volume scale.',
-                'content' => "Starter (₦0/month): Up to 15 invoices/month, 1 workspace seat, branded PDFs, and automated payment reminders.\n\nGrowth (₦15,000/month): Unlimited invoices & quotes, up to 5 team members with custom RBAC, recurring billing, and Paystack webhook reconciliation.\n\nBusiness (₦45,000/month): Unlimited multi-org workspaces, unlimited seats, VAT/WHT tax reports, e-invoice readiness, and priority platform support.",
+                'content' => "Starter (₦0/month): Up to 100 invoices/month, up to 50 customers, 1 workspace seat, 1 GB Document Vault, branded PDFs, and automated payment reminders.\n\nBusiness / Growth (₦15,000/month): Up to 500 invoices/month, unlimited customers, up to 5 team members with custom RBAC, 10 GB Document Vault, recurring billing, and Paystack webhook reconciliation.\n\nEnterprise (₦45,000/month): Unlimited invoices & seats, up to 5 multi-org workspaces, 50 GB Document Vault, VAT/WHT tax reports, e-invoice readiness, and priority platform support.",
                 'metadata' => [
                     'currency' => 'NGN',
                     'plans' => [
                         ['key' => 'starter', 'name' => 'Starter', 'price_ngn' => 0],
-                        ['key' => 'growth', 'name' => 'Growth', 'price_ngn' => 15000],
-                        ['key' => 'business', 'name' => 'Business', 'price_ngn' => 45000],
+                        ['key' => 'business', 'name' => 'Business', 'price_ngn' => 15000],
+                        ['key' => 'enterprise', 'name' => 'Enterprise', 'price_ngn' => 45000],
                     ],
                 ],
                 'is_published' => true,

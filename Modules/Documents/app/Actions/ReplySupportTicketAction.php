@@ -49,6 +49,13 @@ class ReplySupportTicketAction
             'ticket_number' => $ticket->ticket_number,
         ], $ipAddress);
 
+        \Modules\Documents\Events\SupportTicketRepliedEvent::dispatch(
+            $ticket->fresh(['business', 'user']),
+            $actor,
+            $data->message,
+            false,
+        );
+
         return [
             'reply' => $reply->load('user:id,uuid,name,email'),
             'ticket' => $this->ticketQueries->loadDetails($ticket->fresh()),

@@ -120,10 +120,10 @@ class ProjectManagementService
         if (! $membership) {
             return [
                 'project_role' => null,
-                'can_manage_members' => true,
-                'can_edit_milestones' => true,
-                'can_log_time' => true,
-                'can_comment' => true,
+                'can_manage_members' => false,
+                'can_edit_milestones' => false,
+                'can_log_time' => false,
+                'can_comment' => false,
             ];
         }
 

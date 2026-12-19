@@ -12,6 +12,7 @@ use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Operations\Services\OperationsService;
 use Modules\Operations\Services\PayrollService;
+use Modules\Shared\Models\Tenant\PayrollRun;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Illuminate\Http\JsonResponse;

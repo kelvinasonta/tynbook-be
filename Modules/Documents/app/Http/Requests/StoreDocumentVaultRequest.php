@@ -17,8 +17,10 @@ class StoreDocumentVaultRequest extends FormRequest
      */
     public function rules(): array
     {
+        $allowedFormats = 'pdf,png,jpg,jpeg,webp,csv,xlsx,docx,txt';
+
         return [
-            'file' => ['required', 'file', 'mimes:pdf,png,jpg,jpeg,webp,csv,xlsx,docx,txt', 'max:10240'],
+            'file' => ['required', 'file', "mimes:{$allowedFormats}", "extensions:{$allowedFormats}", 'max:10240'],
             'title' => ['nullable', 'string', 'max:180'],
             'folder' => ['nullable', 'string', 'max:64', 'regex:/^[a-zA-Z0-9_\-\s]+$/'],
             'entity_type' => ['nullable', 'string', 'max:48'],
