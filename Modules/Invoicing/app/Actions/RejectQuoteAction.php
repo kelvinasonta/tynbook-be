@@ -31,6 +31,14 @@ class RejectQuoteAction
             'reason' => $quote->rejected_reason,
         ], $ipAddress);
 
+        \Modules\Invoicing\Events\QuoteRespondedEvent::dispatch(
+            $business,
+            $quote,
+            $actor,
+            'declined',
+            "Reason: {$quote->rejected_reason}",
+        );
+
         return $quote->fresh(['customer', 'template', 'items', 'convertedInvoice']);
     }
 }

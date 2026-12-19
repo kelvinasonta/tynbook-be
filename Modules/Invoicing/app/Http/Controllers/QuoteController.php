@@ -3,6 +3,7 @@
 namespace Modules\Invoicing\Http\Controllers;
 
 use Modules\Invoicing\Actions\ApproveQuoteAction;
+use Modules\Invoicing\Actions\BulkDeleteDraftDocumentsAction;
 use Modules\Invoicing\Actions\ConvertQuoteAction;
 use Modules\Invoicing\Actions\CreateQuoteAction;
 use Modules\Invoicing\Actions\ImportQuotesAction;
@@ -11,6 +12,7 @@ use Modules\Invoicing\Actions\SendQuoteAction;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Invoicing\Http\Requests\ApproveQuoteRequest;
+use Modules\Invoicing\Http\Requests\BulkDeleteDraftDocumentsRequest;
 use Modules\Invoicing\Http\Requests\ConvertQuoteRequest;
 use Modules\Invoicing\Http\Requests\RejectQuoteRequest;
 use Modules\Invoicing\Http\Requests\StoreQuoteRequest;
@@ -218,6 +220,32 @@ class QuoteController extends Controller
         }
 
         return response()->json($result);
+    }
+
+    public function bulkDestroyDrafts(
+        BulkDeleteDraftDocumentsRequest $request,
+        BulkDeleteDraftDocumentsAction $action,
+    ): JsonResponse {
+        $business = $this->business($request);
+        $this->authorizePermission($request, $business, 'quotes.delete');
+
+        $result = $action->execute(
+            $business,
+            $request->user(),
+            $request->validated('ids'),
+            true,
+            $request->ip(),
+        );
+
+        $msg = "Deleted {$result['deleted_count']} draft quote(s)/proforma(s).";
+        if ($result['skipped_count'] > 0) {
+            $msg .= " Skipped {$result['skipped_count']} sent, approved, or converted document(s).";
+        }
+
+        return response()->json([
+            'message' => $msg,
+            ...$result,
+        ]);
     }
 
     private function assertIsQuoteOrProforma(Invoice $quote): void

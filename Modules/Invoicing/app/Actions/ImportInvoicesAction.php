@@ -12,10 +12,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Shared\Support\SpreadsheetReader;
+use Modules\Subscription\Services\EntitlementService;
 
 class ImportInvoicesAction
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly EntitlementService $entitlements,
+    ) {}
 
     /**
      * @return array{headers: list<string>, preview_rows: list<list<string>>, total_rows: int, sheets: list<string>, active_sheet: ?string}
@@ -61,6 +65,17 @@ class ImportInvoicesAction
             }
         }
 
+        $plan = $this->entitlements->planFor($business);
+        $invoiceLimit = $plan['monthly_invoices_limit'] ?? null;
+        $currentMonthInvoices = $invoiceLimit !== null
+            ? $business->invoices()
+                ->where(fn ($q) => $q->whereNull('document_type')->orWhere('document_type', Invoice::DOC_INVOICE))
+                ->where('created_at', '>=', now()->startOfMonth())
+                ->count()
+            : 0;
+        $customerLimit = $plan['customers_limit'] ?? null;
+        $currentCustomerCount = $customerLimit !== null ? $business->customers()->count() : 0;
+
         $imported = 0;
         $skipped = 0;
         $errors = [];
@@ -71,11 +86,26 @@ class ImportInvoicesAction
             $headers,
             $normalizedMap,
             $business,
+            $invoiceLimit,
+            &$currentMonthInvoices,
+            $customerLimit,
+            &$currentCustomerCount,
             &$imported,
             &$skipped,
             &$errors,
             &$rowNumber
         ): void {
+            /** @var Business $lockedBusiness */
+            $lockedBusiness = Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
+            if ($invoiceLimit !== null) {
+                $currentMonthInvoices = $lockedBusiness->invoices()
+                    ->where(fn ($q) => $q->whereNull('document_type')->orWhere('document_type', Invoice::DOC_INVOICE))
+                    ->where('created_at', '>=', now()->startOfMonth())
+                    ->count();
+            }
+            if ($customerLimit !== null) {
+                $currentCustomerCount = $lockedBusiness->customers()->count();
+            }
             foreach ($rows as $row) {
                 $rowNumber++;
                 if (count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
@@ -117,7 +147,27 @@ class ImportInvoicesAction
                     continue;
                 }
 
-                $customer = $this->findOrCreateCustomer($business, $customerName, $customerEmail, $customerPhone);
+                if ($invoiceLimit !== null && $currentMonthInvoices >= (int) $invoiceLimit) {
+                    $skipped++;
+                    if (count($errors) < 20) {
+                        $errors[] = "Row {$rowNumber}: Monthly invoice quota ({$invoiceLimit}) reached for your current plan.";
+                    }
+                    continue;
+                }
+
+                $existingCustomer = $this->findExistingCustomer($business, $customerName, $customerEmail, $customerPhone);
+                if (! $existingCustomer && $customerLimit !== null && $currentCustomerCount >= (int) $customerLimit) {
+                    $skipped++;
+                    if (count($errors) < 20) {
+                        $errors[] = "Row {$rowNumber}: Customer quota ({$customerLimit}) reached for your current plan.";
+                    }
+                    continue;
+                }
+
+                $customer = $existingCustomer ?? $this->createCustomer($business, $customerName, $customerEmail, $customerPhone);
+                if (! $existingCustomer) {
+                    $currentCustomerCount++;
+                }
 
                 $issueDate = $this->parseDate($mapped['issue_date'] ?? '') ?? now()->toDateString();
                 $dueDate = $this->parseDate($mapped['due_date'] ?? '') ?? now()->addDays(14)->toDateString();
@@ -174,6 +224,7 @@ class ImportInvoicesAction
                 ]);
 
                 $imported++;
+                $currentMonthInvoices++;
             }
         });
 
@@ -190,7 +241,7 @@ class ImportInvoicesAction
         ];
     }
 
-    private function findOrCreateCustomer(Business $business, string $name, string $email, string $phone): Customer
+    private function findExistingCustomer(Business $business, string $name, string $email, string $phone): ?Customer
     {
         if ($email !== '') {
             $byEmail = Customer::where('business_id', $business->id)->where('email', $email)->first();
@@ -204,11 +255,12 @@ class ImportInvoicesAction
                 return $byPhone;
             }
         }
-        $byName = Customer::where('business_id', $business->id)->where('name', $name)->first();
-        if ($byName) {
-            return $byName;
-        }
 
+        return Customer::where('business_id', $business->id)->where('name', $name)->first();
+    }
+
+    private function createCustomer(Business $business, string $name, string $email, string $phone): Customer
+    {
         return Customer::create([
             'business_id' => $business->id,
             'name' => mb_substr($name, 0, 120),

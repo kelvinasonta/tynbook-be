@@ -51,6 +51,8 @@ class VoidInvoiceAction
             ], 409);
         }
 
+        $wasSent = $invoice->sent_at !== null;
+
         $voided = DB::transaction(function () use ($invoice): ?Invoice {
             $locked = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             if ($locked->status === Invoice::STATUS_VOID || $locked->paid_kobo > 0 || $locked->payments()->where('status', 'confirmed')->exists()) {
@@ -72,6 +74,10 @@ class VoidInvoiceAction
         $this->audit->log($business, $actor, 'invoice.voided', $voided, [
             'invoice_number' => $voided->invoice_number,
         ], $ipAddress);
+
+        if ($wasSent) {
+            \Modules\Invoicing\Events\InvoiceVoidedEvent::dispatch($business, $voided, $actor);
+        }
 
         return $voided;
     }

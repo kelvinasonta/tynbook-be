@@ -55,6 +55,14 @@ class ApproveQuoteAction
             'quote_number' => $quote->invoice_number,
         ]);
 
+        \Modules\Invoicing\Events\QuoteRespondedEvent::dispatch(
+            $business,
+            $quote,
+            $actor,
+            'approved',
+            $quote->lpo_number ? "LPO: {$quote->lpo_number}" : 'No additional notes.',
+        );
+
         return $quote->fresh(['customer', 'template', 'items', 'approver:id,name,email', 'convertedInvoice']);
     }
 }
