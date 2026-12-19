@@ -5,6 +5,7 @@ namespace Modules\Auth\Services;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Auth\Actions\ManageTwoFactorAction;
+use Modules\Auth\Events\TwoFactorChangedEvent;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Shared\Services\RateLimitService;
@@ -55,6 +56,7 @@ class TwoFactorService
 
         $this->manageTwoFactor->markConfirmed($user);
         $this->auditLogger->log(null, $user, 'auth.2fa.enabled', $user, [], $ipAddress);
+        TwoFactorChangedEvent::dispatch($user, 'enabled', $ipAddress);
     }
 
     /**
@@ -73,6 +75,7 @@ class TwoFactorService
     {
         $this->manageTwoFactor->clear($user);
         $this->auditLogger->log(null, $user, 'auth.2fa.disabled', $user, [], $ipAddress);
+        TwoFactorChangedEvent::dispatch($user, 'disabled', $ipAddress);
     }
 
     public function verifyChallenge(User $user, string $codeOrRecovery, ?string $ipAddress = null): bool
