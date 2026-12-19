@@ -97,6 +97,8 @@ class GenerateExportJob implements ShouldQueue
                     'filename' => $payload['filename'],
                 ],
             );
+
+            \App\Events\DataExportCompletedEvent::dispatch($job->fresh(['business', 'user']), $payload['filename']);
         } catch (Throwable $e) {
             $job->update([
                 'status' => ExportJob::STATUS_FAILED,
@@ -114,6 +116,11 @@ class GenerateExportJob implements ShouldQueue
                 actionUrl: '/data-ownership',
                 entityType: 'export_job',
                 entityId: $job->id,
+            );
+
+            \App\Events\DataExportFailedEvent::dispatch(
+                $job->fresh(['business', 'user']),
+                mb_substr($e->getMessage(), 0, 300),
             );
 
             throw $e;

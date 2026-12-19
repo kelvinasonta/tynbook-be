@@ -550,6 +550,18 @@ class ApprovalWorkflowService
                 $updated->id,
                 ['subject_type' => $updated->subject_type, 'subject_id' => $updated->subject_id]
             );
+
+            $requester = $updated->requested_by ? User::find($updated->requested_by) : null;
+            if ($requester) {
+                \Modules\Workspace\Events\ApprovalDecidedEvent::dispatch(
+                    $business,
+                    (string) $updated->title,
+                    $actor,
+                    $requester,
+                    $decision,
+                    $note,
+                );
+            }
         } elseif ($result['next_step']) {
             $this->notifyStageApprovers($business, $updated, $actor);
         }
@@ -795,6 +807,8 @@ class ApprovalWorkflowService
             $targets = collect([(int) $business->owner_id]);
         }
 
+        $approvers = User::whereIn('id', $targets->all())->get()->keyBy('id');
+
         foreach ($targets as $targetId) {
             $this->notifications->notify(
                 $business,
@@ -814,6 +828,17 @@ class ApprovalWorkflowService
                     'step_order' => $step->step_order,
                 ]
             );
+
+            $approver = $approvers->get((int) $targetId);
+            if ($approver) {
+                \Modules\Workspace\Events\ApprovalStagePendingEvent::dispatch(
+                    $business,
+                    (string) $approval->title,
+                    $approval->amount_kobo !== null ? (int) $approval->amount_kobo : null,
+                    $actor,
+                    $approver,
+                );
+            }
         }
     }
 }

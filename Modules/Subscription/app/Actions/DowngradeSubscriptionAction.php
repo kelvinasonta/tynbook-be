@@ -54,9 +54,11 @@ class DowngradeSubscriptionAction
                 $updatedBusiness = DB::transaction(function () use ($business, $targetPlan, $immediate): Business {
                     /** @var Business $locked */
                     $locked = Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
+                    $subCode = $locked->paystack_subscription_code ?: $locked->owner?->paystack_subscription_code;
+                    $emailToken = $locked->paystack_email_token ?: $locked->owner?->paystack_email_token;
                     $hasRemote = $this->paystack->isConfigured()
-                        && ! empty($locked->paystack_subscription_code)
-                        && ! empty($locked->paystack_email_token);
+                        && ! empty($subCode)
+                        && ! empty($emailToken);
 
                     if ($hasRemote && ! $this->paystack->disableRemoteSubscription($locked)) {
                         throw new RuntimeException('Unable to cancel existing Paystack subscription before scheduling downgrade.');
@@ -100,6 +102,8 @@ class DowngradeSubscriptionAction
             'immediate' => $immediate,
             'reason' => $data->reason,
         ], $ipAddress);
+
+        \Modules\Subscription\Events\SubscriptionDowngradedEvent::dispatch($updatedBusiness, $currentPlan, $targetPlan);
 
         return response()->json([
             'status' => $immediate ? 'downgraded' : 'downgrade_scheduled',

@@ -38,6 +38,8 @@ class PurgeOrganizationAction
         DB::transaction(function () use ($business, $user, $deletedId): void {
             $nextBusiness = $user->businesses()
                 ->where('businesses.id', '!=', $deletedId)
+                ->whereNotIn('businesses.status', ['suspended', 'archived', 'plan_locked'])
+                ->wherePivot('status', '!=', 'suspended')
                 ->first();
 
             if ((int) $user->active_business_id === $deletedId) {

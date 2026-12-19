@@ -60,6 +60,15 @@ class UpdateMemberRoleAction
             ],
         ], $ip);
 
+        if ($oldRole !== $roleModel->slug) {
+            \Modules\Workspace\Events\TeamMemberUpdatedEvent::dispatch(
+                $business,
+                $actor,
+                $target,
+                "Role changed from {$oldRole} to {$roleModel->name}",
+            );
+        }
+
         return $this->roleService->effectivePermissions($business, $target);
     }
 }

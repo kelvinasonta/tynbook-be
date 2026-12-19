@@ -89,6 +89,8 @@ class VerifySubscriptionPaymentAction
             return $this->alreadyProcessedResponse($activation['business'], $activation['payment']);
         }
 
+        \Modules\Subscription\Events\SubscriptionActivatedEvent::dispatch($activation['business'], $activation['payment']);
+
         return response()->json([
             'status' => 'confirmed',
             'provider' => $gateway->key(),
