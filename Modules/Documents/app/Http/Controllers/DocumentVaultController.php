@@ -31,6 +31,7 @@ class DocumentVaultController extends Controller
 
         return response()->json(
             $this->vaultService->listForBusiness(
+                $business,
                 is_string($folder) ? $folder : null,
                 is_string($entityType) ? $entityType : null,
                 $entityId !== null && $entityId !== '' ? (int) $entityId : null,

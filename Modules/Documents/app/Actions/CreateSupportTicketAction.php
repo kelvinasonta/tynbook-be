@@ -54,6 +54,8 @@ class CreateSupportTicketAction
             'category' => $ticket->category,
         ], $ipAddress);
 
+        \Modules\Documents\Events\SupportTicketCreatedEvent::dispatch($business, $actor, $ticket);
+
         return $this->ticketQueries->loadDetails($ticket);
     }
 }

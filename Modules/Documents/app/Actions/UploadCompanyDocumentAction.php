@@ -2,12 +2,14 @@
 
 namespace Modules\Documents\Actions;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Modules\Auth\Models\User;
 use Modules\Documents\Data\StoreDocumentVaultData;
 use Modules\Notifications\Services\InAppNotificationService;
 use Modules\Shared\Models\Tenant\CompanyDocument;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Subscription\Services\EntitlementService;
 use Modules\Workspace\Models\Business;
 
 class UploadCompanyDocumentAction
@@ -15,6 +17,7 @@ class UploadCompanyDocumentAction
     public function __construct(
         private readonly InAppNotificationService $notifications,
         private readonly AuditLogger $audit,
+        private readonly EntitlementService $entitlements,
     ) {}
 
     public function execute(
@@ -24,8 +27,8 @@ class UploadCompanyDocumentAction
         ?string $ipAddress = null,
     ): CompanyDocument {
         $file = $data->file;
-        $storagePath = Storage::disk((string) config('filesystems.private_disk', 's3'))->putFile("tenants/{$business->id}/documents", $file);
-        abort_if($storagePath === false, 500, 'Unable to store uploaded document.');
+        $incomingBytes = (int) ($file->getSize() ?? 0);
+        $disk = Storage::disk((string) config('filesystems.private_disk', 's3'));
 
         $originalName = mb_substr(basename($file->getClientOriginalName()), 0, 255);
         $fallbackTitle = pathinfo($originalName, PATHINFO_FILENAME) ?: $originalName;
@@ -37,17 +40,53 @@ class UploadCompanyDocumentAction
             ? strtolower(preg_replace('/\s+/', '-', $data->folder) ?: 'general')
             : 'general';
 
-        $document = CompanyDocument::create([
-            'title' => $title,
-            'folder' => mb_substr($folder, 0, 64),
-            'original_name' => $originalName,
-            'mime_type' => mb_substr((string) ($file->getMimeType() ?: $file->getClientMimeType() ?: 'application/octet-stream'), 0, 120),
-            'size_bytes' => (int) ($file->getSize() ?? 0),
-            'storage_path' => $storagePath,
-            'entity_type' => $data->entity_type,
-            'entity_id' => $data->entity_id,
-            'uploaded_by' => $actor->id,
-        ]);
+        $mimeType = mb_substr((string) ($file->getMimeType() ?: $file->getClientMimeType() ?: 'application/octet-stream'), 0, 120);
+        $storagePath = null;
+
+        try {
+            $document = DB::transaction(function () use (
+                $business,
+                $actor,
+                $data,
+                $file,
+                $incomingBytes,
+                $disk,
+                $originalName,
+                $title,
+                $folder,
+                $mimeType,
+                &$storagePath
+            ): CompanyDocument {
+                Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
+
+                $usedBytes = (int) CompanyDocument::query()->sum('size_bytes');
+                if (! $this->entitlements->canUploadDocument($business, $usedBytes, $incomingBytes)) {
+                    $plan = $this->entitlements->planFor($business);
+                    $planName = (string) ($plan['name'] ?? 'Starter');
+                    abort(402, "Document Vault storage quota reached on your {$planName} plan. Delete unused files or upgrade your plan.");
+                }
+
+                $storagePath = $disk->putFile("tenants/{$business->id}/documents", $file);
+                abort_if($storagePath === false, 500, 'Unable to store uploaded document.');
+
+                return CompanyDocument::create([
+                    'title' => $title,
+                    'folder' => mb_substr($folder, 0, 64),
+                    'original_name' => $originalName,
+                    'mime_type' => $mimeType,
+                    'size_bytes' => $incomingBytes,
+                    'storage_path' => $storagePath,
+                    'entity_type' => $data->entity_type,
+                    'entity_id' => $data->entity_id,
+                    'uploaded_by' => $actor->id,
+                ]);
+            });
+        } catch (\Throwable $e) {
+            if (is_string($storagePath) && $storagePath !== '' && $disk->exists($storagePath)) {
+                $disk->delete($storagePath);
+            }
+            throw $e;
+        }
 
         $this->audit->log($business, $actor, 'documents.uploaded', $document, [
             'title' => $document->title,
