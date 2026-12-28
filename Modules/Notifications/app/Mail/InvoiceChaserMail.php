@@ -5,6 +5,7 @@ namespace Modules\Notifications\Mail;
 use Modules\Invoicing\Models\Invoice;
 use Modules\Notifications\Services\EmailTemplateService;
 use Modules\Shared\Services\Money;
+use Modules\Shared\Services\PlatformBrand;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -40,7 +41,7 @@ class InvoiceChaserMail extends Mailable
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => $this->invoice->business?->name ?? 'TynBook',
+                'brandName' => $this->invoice->business?->name ?? PlatformBrand::name(),
             ],
         );
     }
@@ -67,7 +68,7 @@ class InvoiceChaserMail extends Mailable
 
         return app(EmailTemplateService::class)->render($slug, [
             'customer_name' => $this->invoice->customer?->name ?? 'Valued Customer',
-            'business_name' => $this->invoice->business?->name ?? 'TynBook',
+            'business_name' => $this->invoice->business?->name ?? PlatformBrand::name(),
             'invoice_number' => $this->invoice->invoice_number,
             'amount' => Money::formatNaira($this->invoice->balance_kobo),
             'due_date' => $this->invoice->due_date?->format('d M Y') ?? '—',

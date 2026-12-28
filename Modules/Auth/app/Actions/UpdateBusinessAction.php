@@ -21,6 +21,9 @@ class UpdateBusinessAction
         'account_number',
         'account_name',
         'paystack_payment_link',
+        'preferred_payment_gateway',
+        'paystack_public_key',
+        'flutterwave_public_key',
         'default_vat_rate',
         'vat_registered',
         'default_wht_rate',
@@ -35,6 +38,9 @@ class UpdateBusinessAction
         'account_number',
         'account_name',
         'paystack_payment_link',
+        'preferred_payment_gateway',
+        'paystack_public_key',
+        'flutterwave_public_key',
     ];
 
     public function __construct(private readonly AuditLogger $audit) {}
@@ -52,6 +58,9 @@ class UpdateBusinessAction
             'paystack_secret_key' => 'clear_paystack_secret_key',
             'bachs_secret_key' => 'clear_bachs_secret_key',
             'bachs_webhook_secret' => 'clear_bachs_secret_key',
+            'flutterwave_secret_key' => 'clear_flutterwave_secret_key',
+            'flutterwave_encryption_key' => 'clear_flutterwave_secret_key',
+            'flutterwave_webhook_secret' => 'clear_flutterwave_secret_key',
             'einvoice_api_secret' => null,
         ];
 
@@ -67,7 +76,11 @@ class UpdateBusinessAction
                 }
             }
         }
-        unset($validated['clear_paystack_secret_key'], $validated['clear_bachs_secret_key']);
+        unset(
+            $validated['clear_paystack_secret_key'],
+            $validated['clear_bachs_secret_key'],
+            $validated['clear_flutterwave_secret_key']
+        );
 
         $before = $business->only(self::TRACKED_FIELDS);
 

@@ -7,6 +7,7 @@ use Modules\Auth\Events\AccountStatusChangedEvent;
 use Modules\Auth\Events\EmailVerifiedEvent;
 use Modules\Auth\Events\TwoFactorChangedEvent;
 use Modules\Notifications\Services\EmailTemplateService;
+use Modules\Shared\Services\PlatformBrand;
 
 class SendAuthLifecycleEmailListener implements ShouldQueue
 {
@@ -77,7 +78,7 @@ class SendAuthLifecycleEmailListener implements ShouldQueue
                 'reason' => $event->suspended
                     ? 'Your account access has been temporarily restricted by a platform administrator.'
                     : 'Your account access has been restored. You can sign in again.',
-                'support_email' => (string) config('mail.from.address', 'support@tynbook.com'),
+                'support_email' => (string) config('mail.from.address', PlatformBrand::supportEmail()),
             ],
             userId: $user->id,
             recipientName: $user->name,

@@ -8,6 +8,7 @@ use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
+use Modules\Shared\Services\PlatformBrand;
 
 class DatabaseTemplateMail extends Mailable
 {
@@ -19,7 +20,7 @@ class DatabaseTemplateMail extends Mailable
     public function __construct(
         public readonly string $emailSubject,
         public readonly string $renderedBodyHtml,
-        public readonly string $brandName = 'TynBook',
+        public readonly string $brandName = '',
         public readonly array $customAttachments = [],
     ) {}
 
@@ -37,7 +38,7 @@ class DatabaseTemplateMail extends Mailable
             with: [
                 'emailSubject' => $this->emailSubject,
                 'renderedBodyHtml' => $this->renderedBodyHtml,
-                'brandName' => $this->brandName,
+                'brandName' => $this->brandName !== '' ? $this->brandName : PlatformBrand::name(),
             ],
         );
     }

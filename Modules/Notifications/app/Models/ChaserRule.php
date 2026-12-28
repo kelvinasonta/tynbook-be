@@ -23,6 +23,11 @@ class ChaserRule extends Model
         'whatsapp_template_name',
         'whatsapp_template_language',
         'is_active',
+        'fallback_enabled',
+        'fallback_after_hours',
+        'fallback_channel',
+        'bundle_overdue_statements',
+        'use_adaptive_timing',
     ];
 
     protected function casts(): array
@@ -30,6 +35,10 @@ class ChaserRule extends Model
         return [
             'trigger_days_offset' => 'integer',
             'is_active' => 'boolean',
+            'fallback_enabled' => 'boolean',
+            'fallback_after_hours' => 'integer',
+            'bundle_overdue_statements' => 'boolean',
+            'use_adaptive_timing' => 'boolean',
         ];
     }
 

@@ -79,13 +79,14 @@ class LoginAction
         $isNewDeviceOrIp = $this->isUnrecognizedDevice($user, $context);
 
         DB::transaction(function () use ($user, $data, $context) {
-            $this->loginAttemptAction->execute($data->email, true, $context, null, $user->id);
-
+            // Update the parent users row before inserting FK-linked login_attempts to avoid InnoDB S->X deadlocks on concurrent logins.
             $user->forceFill([
                 'last_login_at' => now(),
                 'last_login_ip' => $context->ipAddress,
             ])->save();
-        });
+
+            $this->loginAttemptAction->execute($data->email, true, $context, null, $user->id);
+        }, 3);
 
         if ($isNewDeviceOrIp) {
             $this->dispatchNewDeviceAlert($user, $context);

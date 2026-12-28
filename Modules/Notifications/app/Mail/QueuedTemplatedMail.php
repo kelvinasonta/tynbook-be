@@ -13,7 +13,7 @@ class QueuedTemplatedMail extends DatabaseTemplateMail implements ShouldQueue
     public function __construct(
         string $emailSubject,
         string $renderedBodyHtml,
-        string $brandName = 'TynBook',
+        string $brandName = '',
         array $customAttachments = [],
         public readonly ?int $emailLogId = null,
     ) {

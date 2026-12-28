@@ -113,8 +113,10 @@ class SendChaserNotificationJob implements ShouldQueue
 
             $log->update([
                 'status' => $result->status,
+                'delivery_status' => $result->success ? ($result->status === ChaserLog::STATUS_LOGGED ? 'logged' : 'sent') : 'failed',
                 'provider' => $result->provider,
                 'provider_message_id' => $result->providerMessageId,
+                'wamid' => $log->channel === 'whatsapp' ? $result->providerMessageId : $log->wamid,
                 'error_message' => $result->errorMessage
                     ? $this->sanitizeError($result->errorMessage, $log->invoice->business)
                     : null,
@@ -178,6 +180,7 @@ class SendChaserNotificationJob implements ShouldQueue
     {
         $metadata = is_array($log->metadata) ? $log->metadata : [];
         $options = $metadata;
+        $options['chaser_log_id'] = $log->id;
 
         if ($log->event_type) {
             $options['event_type'] = $log->event_type;

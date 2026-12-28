@@ -351,7 +351,10 @@ class MessagingDispatchService
 
         try {
             $adapter = $this->channels->forChannel($log->channel);
-            $result = $adapter->send($invoice, (string) $log->recipient, (string) $log->message_preview, $paymentLink, $options);
+            $result = $adapter->send($invoice, (string) $log->recipient, (string) $log->message_preview, $paymentLink, [
+                ...$options,
+                'chaser_log_id' => $log->id,
+            ]);
 
             $log->update([
                 'status' => $result->status,
@@ -480,12 +483,7 @@ class MessagingDispatchService
 
     private function sanitizeError(string $message, ?Business $business): string
     {
-        $secrets = array_filter([
-            $business?->whatsapp_token,
-            $business?->termii_api_key,
-            config('services.whatsapp.token'),
-            config('services.termii.api_key'),
-        ], fn ($s) => is_string($s) && $s !== '');
+        $secrets = app(WhatsAppCredentialResolver::class)->collectSecrets($business);
 
         $cleaned = $message;
         if ($secrets !== []) {

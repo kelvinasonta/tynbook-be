@@ -4,6 +4,7 @@ namespace Modules\Notifications\Mail;
 
 use Modules\Auth\Models\User;
 use Modules\Notifications\Services\EmailTemplateService;
+use Modules\Shared\Services\PlatformBrand;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -38,7 +39,7 @@ class EmailVerificationMail extends Mailable
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => 'TynBook',
+                'brandName' => PlatformBrand::name(),
             ],
         );
     }

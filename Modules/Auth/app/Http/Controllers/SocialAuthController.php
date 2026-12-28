@@ -2,6 +2,7 @@
 
 namespace Modules\Auth\Http\Controllers;
 
+use Modules\Shared\Data\RequestContextData;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Auth\Actions\UnlinkSocialAccountAction;
@@ -56,13 +57,16 @@ class SocialAuthController extends Controller
         return $this->socialAuthService->callback($request, $provider);
     }
 
-    public function exchange(ExchangeOAuthCodeRequest $request, AuditLogger $audit): JsonResponse
-    {
+    public function exchange(
+        ExchangeOAuthCodeRequest $request,
+        AuditLogger $audit,
+    ): JsonResponse {
         if (! $this->featureFlags->isEnabled('auth_social')) {
             throw new FeatureDisabledException('Social sign-in is temporarily disabled.');
         }
 
-        $result = $this->socialAuthService->exchange($request->validated('code'));
+        $context = RequestContextData::fromRequest($request);
+        $result = $this->socialAuthService->exchange($request->validated('code'), $context);
 
         if ($result instanceof JsonResponse) {
             return $result;

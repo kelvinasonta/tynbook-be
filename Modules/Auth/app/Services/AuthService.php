@@ -11,6 +11,7 @@ class AuthService
     public function __construct(
         private readonly RevokeUserSessionsAction $revokeSessions,
     ) {}
+
     /**
      * @param  list<string>  $abilities
      */

@@ -3,7 +3,7 @@
 namespace Modules\Notifications\Services;
 
 use Modules\Notifications\Actions\NotificationInboxAction;
-use Modules\Shared\Models\Tenant\InAppNotification;
+use Modules\Notifications\Models\InAppNotification;
 use Modules\Workspace\Models\Business;
 
 class NotificationInboxService

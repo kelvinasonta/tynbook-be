@@ -2,12 +2,19 @@
 
 namespace Modules\Auth\Services;
 
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use Modules\Auth\Actions\FindUserAction;
 use Modules\Auth\Actions\ManageTwoFactorAction;
+use Modules\Auth\Data\CurrentPasswordData;
+use Modules\Auth\Data\TwoFactorChallengeData;
 use Modules\Auth\Events\TwoFactorChangedEvent;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\CacheService;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Services\RateLimitService;
 
 class TwoFactorService
@@ -35,7 +42,7 @@ class TwoFactorService
 
         $this->manageTwoFactor->storeProvision($user, $secret, $hashedCodes);
 
-        $issuer = rawurlencode((string) config('app.name', 'TynBook'));
+        $issuer = rawurlencode(PlatformBrand::name());
         $label = rawurlencode((string) $user->email);
 
         return [
@@ -207,5 +214,81 @@ class TwoFactorService
         }
 
         return $out;
+    }
+
+    /**
+     * @return array{secret: string, otpauth_uri: string, recovery_codes: list<string>}
+     */
+    public function setupForUser(User $user, CurrentPasswordData $data): array
+    {
+        $this->assertCurrentPasswordIfPresent($user, $data->currentPassword);
+
+        return $this->provision($user);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function regenerateRecoveryCodesForUser(User $user, CurrentPasswordData $data): array
+    {
+        if (! $user->hasTwoFactorEnabled()) {
+            throw new InvalidArgumentException('Two-factor authentication is not enabled.');
+        }
+
+        $this->assertCurrentPasswordIfPresent($user, $data->currentPassword);
+
+        return $this->regenerateRecoveryCodes($user, $data->ipAddress);
+    }
+
+    public function disableForUser(User $user, CurrentPasswordData $data): void
+    {
+        $this->assertCurrentPasswordIfPresent($user, $data->currentPassword);
+        $this->disable($user, $data->ipAddress);
+    }
+
+    public function verifyChallengeToken(
+        TwoFactorChallengeData $data,
+        CacheService $cache,
+        FindUserAction $findUser,
+    ): User {
+        $cacheKey = 'two_factor_challenge:'.hash('sha256', $data->twoFactorToken);
+        $payload = $cache->get($cacheKey);
+        $userId = is_array($payload) ? ($payload['user_id'] ?? null) : null;
+        $user = $userId ? $findUser->byId((int) $userId) : null;
+
+        if (! $user || ! $user->hasTwoFactorEnabled()) {
+            throw ValidationException::withMessages([
+                'two_factor_token' => ['Two-factor challenge has expired. Please sign in again.'],
+            ]);
+        }
+
+        if (! $this->verifyChallenge($user, $data->code, $data->ipAddress)) {
+            throw ValidationException::withMessages([
+                'code' => ['Invalid two-factor or recovery code.'],
+            ]);
+        }
+
+        $cache->forget($cacheKey);
+
+        return $user;
+    }
+
+    private function assertCurrentPasswordIfPresent(User $user, ?string $currentPassword): void
+    {
+        if (! $user->password) {
+            return;
+        }
+
+        if ($currentPassword === null || $currentPassword === '') {
+            throw ValidationException::withMessages([
+                'current_password' => ['The current password field is required.'],
+            ]);
+        }
+
+        if (! Hash::check($currentPassword, (string) $user->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => ['Current password is incorrect.'],
+            ]);
+        }
     }
 }

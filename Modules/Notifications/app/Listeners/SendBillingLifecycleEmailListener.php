@@ -11,6 +11,7 @@ use Modules\Payments\Events\PartialPaymentRecordedEvent;
 use Modules\Payments\Events\PaymentRejectedEvent;
 use Modules\Payments\Events\TransferProofSubmittedEvent;
 use Modules\Shared\Services\Money;
+use Modules\Shared\Services\PlatformBrand;
 
 class SendBillingLifecycleEmailListener implements ShouldQueue
 {
@@ -34,7 +35,7 @@ class SendBillingLifecycleEmailListener implements ShouldQueue
                 slug: 'payment_proof_submitted',
                 variables: [
                     'customer_name' => $customer->name ?? 'Valued Customer',
-                    'business_name' => $business?->name ?? 'TynBook',
+                    'business_name' => $business?->name ?? PlatformBrand::name(),
                     'invoice_number' => $invoice->invoice_number,
                     'amount' => $amount,
                     'reference' => (string) $payment->reference,

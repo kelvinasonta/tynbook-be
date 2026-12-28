@@ -12,17 +12,23 @@ use Modules\Auth\Events\TwoFactorChangedEvent;
 use Modules\Documents\Events\SupportTicketCreatedEvent;
 use Modules\Documents\Events\SupportTicketRepliedEvent;
 use Modules\Finance\Events\ExpenseDecidedEvent;
+use Modules\Invoicing\Events\InvoicePaidEvent;
 use Modules\Invoicing\Events\InvoiceVoidedEvent;
+use Modules\Invoicing\Events\PromiseToPayBroken;
+use Modules\Invoicing\Events\PromiseToPayRecorded;
 use Modules\Invoicing\Events\QuoteRespondedEvent;
+use Modules\Invoicing\Listeners\UpdateCustomerPayerProfileListener;
 use Modules\Notifications\Listeners\MarkEmailLogSentListener;
 use Modules\Notifications\Listeners\SendAuthLifecycleEmailListener;
 use Modules\Notifications\Listeners\SendBillingLifecycleEmailListener;
+use Modules\Notifications\Listeners\SendCustomerCollectionAlertListener;
 use Modules\Notifications\Listeners\SendSubscriptionLifecycleEmailListener;
 use Modules\Notifications\Listeners\SendSupportAndExportEmailListener;
 use Modules\Notifications\Listeners\SendWorkspaceLifecycleEmailListener;
 use Modules\Payments\Events\PartialPaymentRecordedEvent;
 use Modules\Payments\Events\PaymentRejectedEvent;
 use Modules\Payments\Events\TransferProofSubmittedEvent;
+use Modules\Payments\Events\WhatsAppTransferProofReceived;
 use Modules\Subscription\Events\SubscriptionActivatedEvent;
 use Modules\Subscription\Events\SubscriptionCancelledEvent;
 use Modules\Subscription\Events\SubscriptionDowngradedEvent;
@@ -124,6 +130,21 @@ class EventServiceProvider extends ServiceProvider
         ],
         DataExportFailedEvent::class => [
             SendSupportAndExportEmailListener::class . '@handleExportFailed',
+        ],
+
+        // Interactive Customer Collections & Promise-to-Pay
+        PromiseToPayRecorded::class => [
+            SendCustomerCollectionAlertListener::class . '@handlePromiseRecorded',
+        ],
+        PromiseToPayBroken::class => [
+            SendCustomerCollectionAlertListener::class . '@handlePromiseBroken',
+            UpdateCustomerPayerProfileListener::class . '@handlePromiseBroken',
+        ],
+        InvoicePaidEvent::class => [
+            UpdateCustomerPayerProfileListener::class . '@handleInvoicePaid',
+        ],
+        WhatsAppTransferProofReceived::class => [
+            SendCustomerCollectionAlertListener::class . '@handleTransferProofReceived',
         ],
     ];
 

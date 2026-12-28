@@ -49,6 +49,8 @@ class NotificationController extends Controller
 
     public function testPulse(Request $request, InAppNotificationService $service): JsonResponse
     {
+        abort_unless(app()->environment('local', 'testing'), 404);
+
         $business = $this->business($request);
         $this->authorizeAnyPermission($request, $business, ['dashboard.view', 'settings.manage']);
 
