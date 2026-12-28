@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
@@ -27,6 +28,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $trustedProxies = trim((string) config('app.trusted_proxies', '*'));
+        $proxies = ($trustedProxies === '' || $trustedProxies === '*')
+            ? '*'
+            : array_values(array_filter(array_map('trim', explode(',', $trustedProxies))));
+        TrustProxies::at($proxies === [] ? '*' : $proxies);
+
         Password::defaults(function (): Password {
             $rule = Password::min(8)->letters()->numbers();
 
