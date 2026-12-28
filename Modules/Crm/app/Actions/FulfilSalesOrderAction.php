@@ -3,15 +3,15 @@
 namespace Modules\Crm\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\DeliveryNote;
-use Modules\Shared\Models\Tenant\DeliveryNoteItem;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\InventoryKitComponent;
-use Modules\Shared\Models\Tenant\SalesOrder;
+use Modules\Inventory\Models\DeliveryNote;
+use Modules\Inventory\Models\DeliveryNoteItem;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\InventoryKitComponent;
+use Modules\Crm\Models\SalesOrder;
 use Modules\Auth\Models\User;
 use Modules\Crm\Services\SalesOrderService;
 use Modules\Notifications\Services\InAppNotificationService;
-use Modules\Inventory\Services\InventoryCostingService;
+use Modules\Shared\Contracts\InventoryCostingContract;
 use Modules\Workspace\Services\ModuleManager;
 use Modules\Workspace\Services\WorkflowEngineService;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +21,6 @@ class FulfilSalesOrderAction
 {
     public function __construct(
         private readonly SalesOrderService $salesOrders,
-        private readonly InventoryCostingService $costing,
         private readonly ModuleManager $modules,
         private readonly WorkflowEngineService $workflows,
         private readonly InAppNotificationService $notifications,
@@ -32,10 +31,13 @@ class FulfilSalesOrderAction
      */
     public function execute(Business $business, User $actor, int $id): array
     {
-        $inventoryEnabled = $this->modules->isEnabled($business, 'inventory');
+        $costing = app()->bound(InventoryCostingContract::class)
+            ? app(InventoryCostingContract::class)
+            : null;
+        $inventoryEnabled = $this->modules->isEnabled($business, 'inventory') && $costing !== null;
         $userId = $actor->id;
 
-        $result = DB::connection('tenant')->transaction(function () use ($id, $inventoryEnabled, $userId): array {
+        $result = DB::connection('tenant')->transaction(function () use ($id, $inventoryEnabled, $userId, $costing): array {
             $order = SalesOrder::with('items')->whereKey($id)->lockForUpdate()->firstOrFail();
 
             if (! in_array($order->status, ['confirmed', 'processing'], true)) {
@@ -85,7 +87,7 @@ class FulfilSalesOrderAction
                                 continue;
                             }
                             $compQty = round($qty * (float) $comp->quantity, 2);
-                            $out = $this->costing->recordOutbound(
+                            $out = $costing->recordOutbound(
                                 item: $compItem,
                                 warehouseId: $warehouseId,
                                 qty: $compQty,
@@ -103,14 +105,14 @@ class FulfilSalesOrderAction
                             }
                         }
                     } else {
-                        $bal = $this->costing->getOrCreateBalance($invItem, $warehouseId);
+                        $bal = $costing->getOrCreateBalance($invItem, $warehouseId);
                         if ((float) $bal->quantity_on_hand < $qty) {
                             throw new InvalidArgumentException(
                                 "Insufficient stock for {$invItem->name} ({$invItem->sku}): available {$bal->quantity_on_hand}, required {$qty}."
                             );
                         }
 
-                        $out = $this->costing->recordOutbound(
+                        $out = $costing->recordOutbound(
                             item: $invItem,
                             warehouseId: $warehouseId,
                             qty: $qty,

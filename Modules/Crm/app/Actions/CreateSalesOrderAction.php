@@ -6,9 +6,9 @@ use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\CatalogItem;
 use Modules\Customers\Models\Customer;
 use Modules\Invoicing\Models\Invoice;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\SalesOrder;
-use Modules\Shared\Models\Tenant\Warehouse;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Crm\Models\SalesOrder;
+use Modules\Inventory\Models\Warehouse;
 use Modules\Auth\Models\User;
 use Modules\Crm\Services\SalesOrderService;
 use Modules\Shared\Services\Money;
@@ -41,7 +41,7 @@ class CreateSalesOrderAction
             abort_if($quote->business_id !== $business->id, 404, 'Resource not found.');
         }
 
-        if (! empty($validated['warehouse_id'])) {
+        if (! empty($validated['warehouse_id']) && class_exists(Warehouse::class)) {
             Warehouse::findOrFail($validated['warehouse_id']);
         }
 
@@ -57,7 +57,7 @@ class CreateSalesOrderAction
             }
 
             $inventoryItemId = null;
-            if (! empty($raw['inventory_item_id'])) {
+            if (! empty($raw['inventory_item_id']) && class_exists(InventoryItem::class)) {
                 $inventoryItem = InventoryItem::findOrFail((int) $raw['inventory_item_id']);
                 $inventoryItemId = $inventoryItem->id;
             }
@@ -89,6 +89,7 @@ class CreateSalesOrderAction
         $totalKobo = $discountedSubtotalKobo + $vatKobo;
 
         $order = DB::connection('tenant')->transaction(function () use (
+            $business,
             $validated,
             $customer,
             $orderDate,
@@ -100,6 +101,8 @@ class CreateSalesOrderAction
             $preparedItems,
             $actor
         ): SalesOrder {
+            Business::whereKey($business->id)->lockForUpdate()->first();
+
             $order = SalesOrder::create([
                 'order_number' => $this->salesOrders->nextOrderNumber(),
                 'customer_id' => $customer->id,

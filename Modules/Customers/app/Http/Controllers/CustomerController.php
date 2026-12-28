@@ -41,6 +41,7 @@ class CustomerController extends Controller
             (string) $request->query('search', ''),
             $this->perPage($request),
             is_string($request->query('view')) ? $request->query('view') : null,
+            $request->boolean('has_email'),
         );
 
         return response()->json([

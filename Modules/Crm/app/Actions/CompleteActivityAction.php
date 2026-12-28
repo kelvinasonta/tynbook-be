@@ -2,7 +2,7 @@
 
 namespace Modules\Crm\Actions;
 
-use Modules\Shared\Models\Tenant\CrmActivity;
+use Modules\Crm\Models\CrmActivity;
 
 class CompleteActivityAction
 {

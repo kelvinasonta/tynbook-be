@@ -39,8 +39,9 @@ class CustomerService
         string $search,
         int $perPage,
         ?string $view = null,
+        bool $hasEmail = false,
     ): LengthAwarePaginator {
-        return $this->queries->paginateForBusiness($business, $search, $perPage, $view);
+        return $this->queries->paginateForBusiness($business, $search, $perPage, $view, $hasEmail);
     }
 
     public function create(Business $business, User $actor, CustomerData $data): Customer|JsonResponse

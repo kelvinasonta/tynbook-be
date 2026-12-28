@@ -25,6 +25,7 @@ class QueryCustomersAction
         string $search,
         int $perPage,
         ?string $view = null,
+        bool $hasEmail = false,
     ): LengthAwarePaginator {
         $search = trim($search);
         $perPage = max(1, min(100, $perPage));
@@ -32,6 +33,7 @@ class QueryCustomersAction
         $balanceExpr = "CASE WHEN ({$effectiveExpr}) > paid_kobo THEN ({$effectiveExpr}) - paid_kobo ELSE 0 END";
 
         return Customer::where('business_id', $business->id)
+            ->when($hasEmail, fn ($q) => $q->whereNotNull('email')->where('email', '!=', ''))
             ->when($search !== '', function ($q) use ($search): void {
                 $pattern = '%'.mb_strtolower(SecurityHelpers::escapeLike($search, '!')).'%';
                 $q->where(function ($sub) use ($pattern): void {

@@ -41,7 +41,7 @@ class CreditLimitService
 
     public function outstandingExposureKobo(Customer $customer, ?int $excludeInvoiceId = null): int
     {
-        $effectiveExpr = 'CASE WHEN (net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0)) > 0 THEN (net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0)) ELSE 0 END';
+        $effectiveExpr = 'CASE WHEN (net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0) - COALESCE(credit_note_total_kobo, 0)) > 0 THEN (net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0) - COALESCE(credit_note_total_kobo, 0)) ELSE 0 END';
 
         return (int) Invoice::where('business_id', $customer->business_id)
             ->where('customer_id', $customer->id)

@@ -9,6 +9,7 @@ use Modules\Invoicing\Models\Invoice;
 use Modules\Payments\Models\Payment;
 use Modules\Customers\Services\CreditLimitService;
 use Modules\Shared\Services\Money;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Carbon\Carbon;
@@ -48,57 +49,188 @@ class DebtorLedgerService
         $perPage = max(1, min(100, $resolved->perPage));
         $currentPage = max(1, $resolved->page);
 
-        $built = $this->buildDebtorRows($business, $search, false);
-        $rows = $built['rows'];
+        $today = now()->startOfDay();
+        $todayStr = $today->toDateString();
+        $d30Str = $today->copy()->subDays(30)->toDateString();
+        $d60Str = $today->copy()->subDays(60)->toDateString();
 
-        if ($bucket === 'overdue') {
-            $rows = $rows->filter(fn (array $row): bool => $row['overdue_kobo'] > 0);
-        } elseif ($bucket === 'current') {
-            $rows = $rows->filter(fn (array $row): bool => $row['current_kobo'] > 0);
-        } elseif (in_array($bucket, ['days_1_30', 'days_31_60', 'days_60_plus'], true)) {
-            $key = "{$bucket}_kobo";
-            $rows = $rows->filter(fn (array $row): bool => $row[$key] > 0);
-        }
+        $effectiveExpr = 'CASE WHEN (net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0) - COALESCE(credit_note_total_kobo, 0)) > 0 THEN (net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0) - COALESCE(credit_note_total_kobo, 0)) ELSE 0 END';
+        $balExpr = "CASE WHEN ({$effectiveExpr}) > paid_kobo THEN ({$effectiveExpr}) - paid_kobo ELSE 0 END";
 
-        $sorted = match ($sort) {
-            'balance_desc' => $rows->sort(function (array $a, array $b): int {
-                return [$b['outstanding_kobo'], $b['overdue_kobo']] <=> [$a['outstanding_kobo'], $a['overdue_kobo']];
-            }),
-            'oldest_desc' => $rows->sort(function (array $a, array $b): int {
-                return [$b['max_days_overdue'], $b['overdue_kobo'], $b['outstanding_kobo']]
-                    <=> [$a['max_days_overdue'], $a['overdue_kobo'], $a['outstanding_kobo']];
-            }),
-            'name_asc' => $rows->sortBy(fn (array $row): string => mb_strtolower($row['company_name'] ?: $row['name'])),
-            default => $rows->sort(function (array $a, array $b): int {
-                return [$b['overdue_kobo'], $b['max_days_overdue'], $b['outstanding_kobo']]
-                    <=> [$a['overdue_kobo'], $a['max_days_overdue'], $a['outstanding_kobo']];
-            }),
-        };
+        $aggSubquery = DB::table('invoices')
+            ->where('business_id', $business->id)
+            ->where('document_type', Invoice::DOC_INVOICE)
+            ->whereIn('status', [Invoice::STATUS_SENT, Invoice::STATUS_PARTIAL, Invoice::STATUS_OVERDUE])
+            ->groupBy('customer_id')
+            ->selectRaw('customer_id')
+            ->selectRaw("COALESCE(SUM({$balExpr}), 0) as outstanding_kobo")
+            ->selectRaw("COALESCE(SUM(CASE WHEN due_date IS NULL OR DATE(due_date) >= ? THEN ({$balExpr}) ELSE 0 END), 0) as current_kobo", [$todayStr])
+            ->selectRaw("COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND DATE(due_date) < ? AND DATE(due_date) >= ? THEN ({$balExpr}) ELSE 0 END), 0) as days_1_30_kobo", [$todayStr, $d30Str])
+            ->selectRaw("COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND DATE(due_date) < ? AND DATE(due_date) >= ? THEN ({$balExpr}) ELSE 0 END), 0) as days_31_60_kobo", [$d30Str, $d60Str])
+            ->selectRaw("COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND DATE(due_date) < ? THEN ({$balExpr}) ELSE 0 END), 0) as days_60_plus_kobo", [$d60Str])
+            ->selectRaw("COALESCE(SUM(CASE WHEN ({$balExpr}) > 0 THEN 1 ELSE 0 END), 0) as open_invoices_count")
+            ->selectRaw("COALESCE(SUM(CASE WHEN ({$balExpr}) > 0 AND due_date IS NOT NULL AND DATE(due_date) < ? THEN 1 ELSE 0 END), 0) as overdue_invoices_count", [$todayStr])
+            ->selectRaw("MIN(CASE WHEN ({$balExpr}) > 0 AND due_date IS NOT NULL THEN DATE(due_date) ELSE NULL END) as oldest_due_date")
+            ->havingRaw('outstanding_kobo > 0');
 
-        $values = $sorted->values();
-        $sliced = $values->forPage($currentPage, $perPage)->values();
+        $summaryRow = DB::query()
+            ->fromSub($aggSubquery, 'agg')
+            ->join('customers', 'customers.id', '=', 'agg.customer_id')
+            ->where('customers.business_id', $business->id)
+            ->selectRaw('COALESCE(SUM(agg.outstanding_kobo), 0) as total_receivables_kobo')
+            ->selectRaw('COALESCE(SUM(agg.days_1_30_kobo + agg.days_31_60_kobo + agg.days_60_plus_kobo), 0) as overdue_receivables_kobo')
+            ->selectRaw('COALESCE(SUM(agg.current_kobo), 0) as current_kobo')
+            ->selectRaw('COALESCE(SUM(agg.days_1_30_kobo), 0) as days_1_30_kobo')
+            ->selectRaw('COALESCE(SUM(agg.days_31_60_kobo), 0) as days_31_60_kobo')
+            ->selectRaw('COALESCE(SUM(agg.days_60_plus_kobo), 0) as days_60_plus_kobo')
+            ->selectRaw('COUNT(*) as debtors_count')
+            ->selectRaw('COALESCE(SUM(CASE WHEN (agg.days_1_30_kobo + agg.days_31_60_kobo + agg.days_60_plus_kobo) > 0 THEN 1 ELSE 0 END), 0) as overdue_debtors_count')
+            ->first();
 
-        if ($sliced->isNotEmpty()) {
-            $pagedIds = $sliced->pluck('customer_id')->map(static fn ($id): int => (int) $id)->all();
-            $latestPayments = $this->fetchLatestPaymentsForCustomers($business, $pagedIds);
-            $sliced = $sliced->map(function (array $row) use ($latestPayments): array {
-                $lastPay = $latestPayments->get($row['customer_id']);
-                $row['last_payment_at'] = $lastPay?->paid_at ? Carbon::parse($lastPay->paid_at)->toDateString() : null;
-                $row['last_payment_amount_kobo'] = $lastPay ? (int) $lastPay->amount_kobo : null;
+        $summary = [
+            'total_receivables_kobo' => (int) ($summaryRow->total_receivables_kobo ?? 0),
+            'overdue_receivables_kobo' => (int) ($summaryRow->overdue_receivables_kobo ?? 0),
+            'current_receivables_kobo' => (int) ($summaryRow->current_kobo ?? 0),
+            'debtors_count' => (int) ($summaryRow->debtors_count ?? 0),
+            'overdue_debtors_count' => (int) ($summaryRow->overdue_debtors_count ?? 0),
+            'aging' => [
+                'current_kobo' => (int) ($summaryRow->current_kobo ?? 0),
+                'days_1_30_kobo' => (int) ($summaryRow->days_1_30_kobo ?? 0),
+                'days_31_60_kobo' => (int) ($summaryRow->days_31_60_kobo ?? 0),
+                'days_60_plus_kobo' => (int) ($summaryRow->days_60_plus_kobo ?? 0),
+            ],
+        ];
 
-                return $row;
+        $overdueExpr = '(agg.days_1_30_kobo + agg.days_31_60_kobo + agg.days_60_plus_kobo)';
+
+        $query = DB::query()
+            ->fromSub($aggSubquery, 'agg')
+            ->join('customers', 'customers.id', '=', 'agg.customer_id')
+            ->where('customers.business_id', $business->id)
+            ->select([
+                'customers.id as customer_id',
+                'customers.uuid as customer_uuid',
+                'customers.name',
+                'customers.company_name',
+                'customers.phone',
+                'customers.email',
+                'customers.tin',
+                'customers.payment_terms_days',
+                'customers.credit_limit_kobo',
+                'customers.credit_limit_mode',
+                'agg.outstanding_kobo',
+                'agg.current_kobo',
+                'agg.days_1_30_kobo',
+                'agg.days_31_60_kobo',
+                'agg.days_60_plus_kobo',
+                'agg.open_invoices_count',
+                'agg.overdue_invoices_count',
+                'agg.oldest_due_date',
+            ])
+            ->selectRaw("{$overdueExpr} as overdue_kobo");
+
+        if ($search !== '') {
+            $pattern = '%'.mb_strtolower(SecurityHelpers::escapeLike($search, '!')).'%';
+            $query->where(function ($sub) use ($pattern): void {
+                $sub->whereRaw("LOWER(customers.name) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(COALESCE(customers.company_name, '')) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(customers.phone) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(COALESCE(customers.email, '')) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(COALESCE(customers.tin, '')) LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
 
+        if ($bucket === 'overdue') {
+            $query->whereRaw("{$overdueExpr} > 0");
+        } elseif ($bucket === 'current') {
+            $query->where('agg.current_kobo', '>', 0);
+        } elseif (in_array($bucket, ['days_1_30', 'days_31_60', 'days_60_plus'], true)) {
+            $query->where("agg.{$bucket}_kobo", '>', 0);
+        }
+
+        match ($sort) {
+            'balance_desc' => $query
+                ->orderByDesc('agg.outstanding_kobo')
+                ->orderByDesc('overdue_kobo'),
+            'oldest_desc' => $query
+                ->orderByRaw('CASE WHEN agg.oldest_due_date IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderBy('agg.oldest_due_date', 'asc')
+                ->orderByDesc('overdue_kobo')
+                ->orderByDesc('agg.outstanding_kobo'),
+            'name_asc' => $query
+                ->orderByRaw("LOWER(COALESCE(NULLIF(customers.company_name, ''), customers.name)) ASC"),
+            default => $query
+                ->orderByDesc('overdue_kobo')
+                ->orderByRaw('CASE WHEN agg.oldest_due_date IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderBy('agg.oldest_due_date', 'asc')
+                ->orderByDesc('agg.outstanding_kobo'),
+        };
+
+        $sqlPaginator = $query->paginate($perPage, ['*'], 'page', $currentPage);
+        $pageItems = collect($sqlPaginator->items());
+        $latestPayments = $pageItems->isEmpty()
+            ? collect()
+            : $this->fetchLatestPaymentsForCustomers(
+                $business,
+                $pageItems->pluck('customer_id')->map(static fn ($id): int => (int) $id)->all()
+            );
+
+        $hydrated = $pageItems->map(function (object $row) use ($business, $today, $latestPayments): array {
+            $cid = (int) $row->customer_id;
+            $outstanding = (int) $row->outstanding_kobo;
+            $limit = (int) $row->credit_limit_kobo;
+            $oldestDueDate = $row->oldest_due_date !== null ? (string) $row->oldest_due_date : null;
+            $maxDaysOverdue = 0;
+            if ($oldestDueDate !== null) {
+                $oldest = Carbon::parse($oldestDueDate)->startOfDay();
+                if ($oldest->lt($today)) {
+                    $maxDaysOverdue = (int) $oldest->diffInDays($today);
+                }
+            }
+
+            $custModel = new Customer([
+                'credit_limit_mode' => $row->credit_limit_mode,
+            ]);
+            $lastPay = $latestPayments->get($cid);
+
+            return [
+                'customer_id' => $cid,
+                'customer_uuid' => $row->customer_uuid,
+                'name' => $row->name,
+                'company_name' => $row->company_name,
+                'phone' => $row->phone,
+                'email' => $row->email,
+                'tin' => $row->tin,
+                'payment_terms_days' => (int) $row->payment_terms_days,
+                'credit_limit_kobo' => $limit,
+                'effective_credit_limit_mode' => $this->creditLimits->effectiveMode($business, $custModel),
+                'outstanding_kobo' => $outstanding,
+                'overdue_kobo' => (int) $row->overdue_kobo,
+                'current_kobo' => (int) $row->current_kobo,
+                'days_1_30_kobo' => (int) $row->days_1_30_kobo,
+                'days_31_60_kobo' => (int) $row->days_31_60_kobo,
+                'days_60_plus_kobo' => (int) $row->days_60_plus_kobo,
+                'open_invoices_count' => (int) $row->open_invoices_count,
+                'overdue_invoices_count' => (int) $row->overdue_invoices_count,
+                'max_days_overdue' => $maxDaysOverdue,
+                'oldest_due_date' => $oldestDueDate,
+                'last_payment_at' => $lastPay?->paid_at ? Carbon::parse($lastPay->paid_at)->toDateString() : null,
+                'last_payment_amount_kobo' => $lastPay ? (int) $lastPay->amount_kobo : null,
+                'credit_utilization_percent' => $limit > 0
+                    ? (int) min(999, round(($outstanding / $limit) * 100))
+                    : null,
+            ];
+        })->values();
+
         $paginator = new LengthAwarePaginator(
-            $sliced,
-            $values->count(),
+            $hydrated,
+            $sqlPaginator->total(),
             $perPage,
             $currentPage
         );
 
         return [
-            'summary' => $built['summary'],
+            'summary' => $summary,
             'paginator' => $paginator,
         ];
     }
@@ -332,7 +464,7 @@ class DebtorLedgerService
             })
             ->values();
 
-        $baseFilename = "tynbook-debtor-ledger-{$business->id}-".now()->format('Y-m-d');
+        $baseFilename = PlatformBrand::slug()."-debtor-ledger-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Debtor Aging', $format, function ($out) use ($rows): void {
 

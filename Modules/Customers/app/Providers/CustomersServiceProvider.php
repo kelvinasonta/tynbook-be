@@ -2,11 +2,31 @@
 
 namespace Modules\Customers\Providers;
 
-use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Customers\Copilot\CustomersCopilotSkill;
+use Modules\Customers\Copilot\Tools\GetCustomerProfile360Tool;
+use Modules\Customers\Copilot\Tools\GetDebtorsAndOverdueTool;
+use Modules\Customers\Copilot\Tools\GetTopCustomersTool;
+use Modules\Shared\Copilot\CopilotReadToolRegistry;
+use Modules\Shared\Copilot\CopilotSkillRegistry;
+use Nwidart\Modules\Support\ModuleServiceProvider;
 
 class CustomersServiceProvider extends ModuleServiceProvider
 {
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->afterResolving(CopilotSkillRegistry::class, function (CopilotSkillRegistry $registry): void {
+            $registry->register($this->app->make(CustomersCopilotSkill::class));
+        });
+
+        $this->app->afterResolving(CopilotReadToolRegistry::class, function (CopilotReadToolRegistry $registry): void {
+            $registry->register($this->app->make(GetTopCustomersTool::class));
+            $registry->register($this->app->make(GetCustomerProfile360Tool::class));
+            $registry->register($this->app->make(GetDebtorsAndOverdueTool::class));
+        });
+    }
     /**
      * The name of the module.
      */

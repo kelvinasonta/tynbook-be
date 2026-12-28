@@ -3,12 +3,12 @@
 namespace Modules\Crm\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\InventoryKitComponent;
-use Modules\Shared\Models\Tenant\SalesOrder;
+use Modules\Inventory\Models\InventoryKitComponent;
+use Modules\Crm\Models\SalesOrder;
 use Modules\Auth\Models\User;
 use Modules\Crm\Services\SalesOrderService;
 use Modules\Notifications\Services\InAppNotificationService;
-use Modules\Inventory\Services\InventoryCostingService;
+use Modules\Shared\Contracts\InventoryCostingContract;
 use Modules\Workspace\Services\ModuleManager;
 use Modules\Shared\Services\Money;
 use Modules\Workspace\Services\WorkflowEngineService;
@@ -19,7 +19,6 @@ class ConfirmSalesOrderAction
 {
     public function __construct(
         private readonly SalesOrderService $salesOrders,
-        private readonly InventoryCostingService $costing,
         private readonly ModuleManager $modules,
         private readonly WorkflowEngineService $workflows,
         private readonly InAppNotificationService $notifications,
@@ -28,8 +27,11 @@ class ConfirmSalesOrderAction
     public function execute(Business $business, User $actor, int $id): SalesOrder
     {
         $inventoryEnabled = $this->modules->isEnabled($business, 'inventory');
+        $costing = app()->bound(InventoryCostingContract::class)
+            ? app(InventoryCostingContract::class)
+            : null;
 
-        $order = DB::connection('tenant')->transaction(function () use ($id, $inventoryEnabled): SalesOrder {
+        $order = DB::connection('tenant')->transaction(function () use ($id, $inventoryEnabled, $costing): SalesOrder {
             $locked = SalesOrder::with('items')->whereKey($id)->lockForUpdate()->firstOrFail();
 
             if ($locked->status !== 'draft') {
@@ -37,8 +39,8 @@ class ConfirmSalesOrderAction
             }
 
             $stockReserved = false;
-            if ($inventoryEnabled) {
-                $settings = $this->costing->getSettings();
+            if ($inventoryEnabled && $costing !== null) {
+                $settings = $costing->getSettings();
                 if ($settings->auto_reserve_on_order_confirm) {
                     foreach ($locked->items as $item) {
                         $invItem = $this->salesOrders->resolveLockedInventoryItem($item, $locked->warehouse_id);
@@ -52,12 +54,12 @@ class ConfirmSalesOrderAction
                         if ($invItem->is_kit) {
                             $components = InventoryKitComponent::where('kit_item_id', $invItem->id)->get();
                             foreach ($components as $comp) {
-                                $compItem = \Modules\Shared\Models\Tenant\InventoryItem::whereKey($comp->component_item_id)->lockForUpdate()->first();
+                                $compItem = \Modules\Inventory\Models\InventoryItem::whereKey($comp->component_item_id)->lockForUpdate()->first();
                                 if (! $compItem) {
                                     continue;
                                 }
                                 $compQty = round($qty * (float) $comp->quantity, 2);
-                                $bal = $this->costing->getOrCreateBalance($compItem, $warehouseId);
+                                $bal = $costing->getOrCreateBalance($compItem, $warehouseId);
                                 if ($settings->oversell_policy === 'block' && $bal->quantity_available < $compQty) {
                                     throw new InvalidArgumentException(
                                         "Insufficient available stock for kit component {$compItem->name} ({$compItem->sku}): available {$bal->quantity_available}, required {$compQty}."
@@ -66,7 +68,7 @@ class ConfirmSalesOrderAction
                                 $bal->forceFill(['quantity_committed' => round((float) $bal->quantity_committed + $compQty, 2)])->save();
                             }
                         } else {
-                            $bal = $this->costing->getOrCreateBalance($invItem, $warehouseId);
+                            $bal = $costing->getOrCreateBalance($invItem, $warehouseId);
                             if ($settings->oversell_policy === 'block' && $bal->quantity_available < $qty) {
                                 throw new InvalidArgumentException(
                                     "Insufficient available stock for {$invItem->name} ({$invItem->sku}): available {$bal->quantity_available}, required {$qty}."

@@ -13,7 +13,6 @@ use Modules\Crm\Http\Requests\ConvertSalesOrderToInvoiceRequest;
 use Modules\Crm\Http\Requests\StoreSalesOrderRequest;
 use Modules\Crm\Services\SalesOrderService;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
-use Modules\Shared\Models\Tenant\InventoryItem;
 
 class SalesOrderController extends Controller
 {
@@ -81,6 +80,21 @@ class SalesOrderController extends Controller
         return response()->json(['sales_order' => $order]);
     }
 
+    public function cancel(Request $request, int $id): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeModule($business, 'sales_orders');
+        $this->authorizePermission($request, $business, 'orders.edit');
+
+        try {
+            $order = $this->salesOrders->cancel($business, $request->user(), $id, $request->ip());
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['sales_order' => $order]);
+    }
+
     public function fulfil(Request $request, int $id): JsonResponse
     {
         $business = $this->business($request);
@@ -95,7 +109,7 @@ class SalesOrderController extends Controller
 
         return response()->json([
             'sales_order' => $result['order'],
-            'low_stock_alerts' => collect($result['low_stock_items'])->map(fn (InventoryItem $item): array => [
+            'low_stock_alerts' => collect($result['low_stock_items'])->map(fn ($item): array => [
                 'id' => $item->id,
                 'sku' => $item->sku,
                 'name' => $item->name,

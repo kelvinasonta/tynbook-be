@@ -4,9 +4,9 @@ namespace Modules\Crm\Actions;
 
 use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
-use Modules\Shared\Models\Tenant\CrmActivity;
-use Modules\Shared\Models\Tenant\Deal;
-use Modules\Shared\Models\Tenant\Lead;
+use Modules\Crm\Models\CrmActivity;
+use Modules\Crm\Models\Deal;
+use Modules\Crm\Models\Lead;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Notifications\Services\InAppNotificationService;

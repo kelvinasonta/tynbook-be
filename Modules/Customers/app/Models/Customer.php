@@ -36,6 +36,7 @@ class Customer extends Model
         'credit_limit_mode',
         'payment_terms_days',
         'portal_enabled',
+        'portal_token',
         'notes',
         'communication_preferences',
         'custom_fields',
