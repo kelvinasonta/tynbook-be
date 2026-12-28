@@ -4,6 +4,7 @@ namespace Modules\Workspace\Services;
 
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Modules\Workspace\Actions\QueryAuditLogsAction;
@@ -35,7 +36,7 @@ class AuditLogService
 
     public function streamCsv(Business $business, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
-        $baseFilename = "tynbook-audit-logs-{$business->id}-" . now()->format('Y-m-d');
+        $baseFilename = PlatformBrand::slug()."-audit-logs-{$business->id}-" . now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Audit Logs', $format, function ($out) use ($business): void {
             fputcsv($out, [

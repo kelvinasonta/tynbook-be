@@ -5,13 +5,15 @@ namespace Modules\Workspace\Services;
 use Modules\Notifications\Services\InAppNotificationService;
 
 use Modules\Shared\Services\AuditLogger;
+use Modules\Subscription\Services\EntitlementService;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\ApprovalPolicy;
-use Modules\Shared\Models\Tenant\ApprovalRequest;
-use Modules\Shared\Models\Tenant\ApprovalStep;
-use Modules\Shared\Models\Tenant\Expense;
+use Modules\Workspace\Models\ApprovalPolicy;
+use Modules\Workspace\Models\ApprovalRequest;
+use Modules\Workspace\Models\ApprovalStep;
+use Modules\Finance\Models\Expense;
 use Modules\Auth\Models\User;
+use Modules\Workspace\Services\RoleService;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +27,8 @@ class ApprovalWorkflowService
         private readonly TenantDatabaseManager $tenancy,
         private readonly AuditLogger $audit,
         private readonly InAppNotificationService $notifications,
+        private readonly EntitlementService $entitlements,
+        private readonly RoleService $roleService,
     ) {}
 
     /**
@@ -129,6 +133,8 @@ class ApprovalWorkflowService
                     'is_active' => false,
                     'min_amount_kobo' => 0,
                     'require_maker_checker' => true,
+                    'solo_fallback_enabled' => true,
+                    'min_approvers_for_dual_control' => 2,
                     'stages' => json_encode($item['default_stages'], JSON_THROW_ON_ERROR),
                     'created_at' => $now,
                     'updated_at' => $now,
@@ -143,6 +149,10 @@ class ApprovalWorkflowService
 
     public function findActivePolicy(Business $business, string $actionKey, int $amountKobo = 0): ?ApprovalPolicy
     {
+        if (! $this->entitlements->canUseApprovals($business)) {
+            return null;
+        }
+
         $this->tenancy->ensureProvisioned($business);
 
         return $this->tenancy->runForBusiness($business, function () use ($actionKey, $amountKobo): ?ApprovalPolicy {
@@ -396,23 +406,31 @@ class ApprovalWorkflowService
 
         $this->tenancy->ensureProvisioned($business);
 
-        $actorRole = strtolower((string) ($actor->roleInBusiness($business) ?? ''));
-        $isOwner = $actorRole === 'owner' || (int) $business->owner_id === (int) $actor->id;
-        if ($isOwner) {
+        $activeMembers = $this->loadActiveWorkspaceMembers($business);
+        $actorMember = $activeMembers->firstWhere('id', (int) $actor->id);
+        $actorRole = $actorMember['role'] ?? strtolower((string) ($actor->roleInBusiness($business) ?? ''));
+        if ((int) $business->owner_id === (int) $actor->id) {
             $actorRole = 'owner';
         }
+        $actorPermissions = $actorMember['permissions'] ?? $this->roleService->effectivePermissions($business, $actor);
 
         $result = $this->tenancy->runForBusiness($business, function () use (
+            $business,
             $approvalRequestId,
             $actor,
             $actorRole,
+            $actorPermissions,
+            $activeMembers,
             $decision,
             $note
         ): array {
             return DB::connection('tenant')->transaction(function () use (
+                $business,
                 $approvalRequestId,
                 $actor,
                 $actorRole,
+                $actorPermissions,
+                $activeMembers,
                 $decision,
                 $note
             ): array {
@@ -430,11 +448,6 @@ class ApprovalWorkflowService
                     ? ApprovalPolicy::find($approval->policy_id)
                     : null;
 
-                $requireMakerChecker = $policy ? (bool) $policy->require_maker_checker : true;
-                if ($requireMakerChecker && (int) $actor->id === (int) $approval->requested_by) {
-                    abort(403, 'Separation of duties: the requester cannot approve or reject their own request.');
-                }
-
                 /** @var ApprovalStep|null $currentStep */
                 $currentStep = ApprovalStep::where('approval_request_id', $approval->id)
                     ->where('step_order', $approval->current_step_order)
@@ -442,20 +455,31 @@ class ApprovalWorkflowService
                     ->first();
 
                 if ($currentStep) {
-                    if ($currentStep->required_user_id && (int) $currentStep->required_user_id !== (int) $actor->id) {
-                        abort(403, 'This stage is assigned to a specific designated approver.');
+                    $denial = $this->stepEligibilityDenial($actor->id, $actorRole, $actorPermissions, $currentStep);
+                    if ($denial !== null) {
+                        abort(403, $denial);
                     }
+                } elseif (! in_array($actorRole, ['owner', 'manager', 'administrator'], true)) {
+                    abort(403, 'Requires an owner, manager, or administrator role to decide this approval.');
+                }
 
-                    if (! empty($currentStep->required_role_slug)) {
-                        $requiredRole = strtolower($currentStep->required_role_slug);
-                        if ($actorRole !== $requiredRole) {
-                            abort(403, "Stage {$currentStep->step_order} ({$currentStep->label}) requires the '{$requiredRole}' role.");
-                        }
-                    }
+                $makerCheck = $this->evaluateMakerChecker(
+                    $policy,
+                    $currentStep,
+                    (int) $approval->requested_by,
+                    (int) $actor->id,
+                    $activeMembers,
+                    $business,
+                );
+                if (! $makerCheck['allowed']) {
+                    abort(403, $makerCheck['reason']);
+                }
 
+                if ($currentStep) {
                     $currentStep->forceFill([
                         'status' => $decision,
                         'acted_by' => $actor->id,
+                        'solo_fallback_used' => $makerCheck['solo_fallback'],
                         'decision_note' => $note,
                         'acted_at' => now(),
                     ])->save();
@@ -516,6 +540,7 @@ class ApprovalWorkflowService
                     'current_step' => $currentStep?->fresh(),
                     'next_step' => $nextStep?->fresh(),
                     'finalized' => $finalized,
+                    'solo_fallback_used' => $makerCheck['solo_fallback'],
                 ];
             });
         });
@@ -530,6 +555,7 @@ class ApprovalWorkflowService
             'subject_id' => $updated->subject_id,
             'step_order' => $result['current_step']?->step_order ?? 1,
             'finalized' => $result['finalized'],
+            'solo_fallback_used' => (bool) ($result['solo_fallback_used'] ?? false),
             'note' => $note,
         ], $ipAddress);
 
@@ -601,7 +627,12 @@ class ApprovalWorkflowService
                 }
 
                 return ApprovalPolicy::whereIn('id', $policyIds)
-                    ->get(['id', 'require_maker_checker'])
+                    ->get([
+                        'id',
+                        'require_maker_checker',
+                        'solo_fallback_enabled',
+                        'min_approvers_for_dual_control',
+                    ])
                     ->keyBy('id');
             })
             : collect();
@@ -628,34 +659,50 @@ class ApprovalWorkflowService
             ? User::whereIn('id', $userIds->unique()->values())->get(['id', 'name', 'email'])->keyBy('id')
             : collect();
 
-        $actorRole = strtolower((string) ($actor->roleInBusiness($business) ?? ''));
+        $activeMembers = $this->loadActiveWorkspaceMembers($business);
+        $actorMember = $activeMembers->firstWhere('id', (int) $actor->id);
+        $actorRole = $actorMember['role'] ?? strtolower((string) ($actor->roleInBusiness($business) ?? ''));
         if ((int) $business->owner_id === (int) $actor->id) {
             $actorRole = 'owner';
         }
+        $actorPermissions = $actorMember['permissions'] ?? $this->roleService->effectivePermissions($business, $actor);
 
-        return $requests->map(function (ApprovalRequest $req) use ($users, $policies, $actor, $actorRole): array {
+        return $requests->map(function (ApprovalRequest $req) use ($business, $users, $policies, $actor, $actorRole, $actorPermissions, $activeMembers): array {
             $policy = $req->policy_id ? $policies->get($req->policy_id) : null;
             $requireMakerChecker = $policy ? (bool) $policy->require_maker_checker : true;
+            $soloFallbackEnabled = $policy ? (bool) ($policy->solo_fallback_enabled ?? true) : true;
+            $minApproversForDualControl = $policy ? max(2, (int) ($policy->min_approvers_for_dual_control ?? 2)) : 2;
             $activeStep = $req->steps->firstWhere('step_order', (int) $req->current_step_order);
+
+            $makerCheck = $this->evaluateMakerChecker(
+                $policy,
+                $activeStep,
+                (int) $req->requested_by,
+                (int) $actor->id,
+                $activeMembers,
+                $business,
+            );
 
             $canAct = false;
             $blockReason = null;
 
             if ($req->status !== 'pending') {
                 $blockReason = 'Already finalized.';
-            } elseif ($requireMakerChecker && (int) $req->requested_by === (int) $actor->id) {
-                $blockReason = 'Waiting on another team member (separation of duties).';
             } elseif ($activeStep) {
-                if ($activeStep->required_user_id && (int) $activeStep->required_user_id !== (int) $actor->id) {
-                    $assigned = $users->get((int) $activeStep->required_user_id);
-                    $blockReason = 'Assigned to '.($assigned?->name ?? 'designated user').'.';
-                } elseif (! empty($activeStep->required_role_slug) && strtolower($activeStep->required_role_slug) !== $actorRole) {
-                    $blockReason = "Requires '{$activeStep->required_role_slug}' role for Stage {$activeStep->step_order}.";
+                $denial = $this->stepEligibilityDenial($actor->id, $actorRole, $actorPermissions, $activeStep, $users);
+                if ($denial !== null) {
+                    $blockReason = $denial;
+                } elseif (! $makerCheck['allowed']) {
+                    $blockReason = $makerCheck['reason'];
                 } else {
                     $canAct = true;
                 }
+            } elseif (! in_array($actorRole, ['owner', 'manager', 'administrator'], true)) {
+                $blockReason = 'Requires an owner, manager, or administrator role.';
+            } elseif (! $makerCheck['allowed']) {
+                $blockReason = $makerCheck['reason'];
             } else {
-                $canAct = $actorRole === 'owner' || $actorRole === 'manager' || $actorRole === 'administrator';
+                $canAct = true;
             }
 
             $stepsPayload = $req->steps->map(function (ApprovalStep $s) use ($users): array {
@@ -675,6 +722,9 @@ class ApprovalWorkflowService
                 'can_current_user_act' => $canAct,
                 'cannot_act_reason' => $blockReason,
                 'require_maker_checker' => $requireMakerChecker,
+                'solo_fallback_enabled' => $soloFallbackEnabled,
+                'min_approvers_for_dual_control' => $minApproversForDualControl,
+                'solo_fallback_active' => $makerCheck['solo_fallback'],
             ];
         })->values();
     }
@@ -720,11 +770,15 @@ class ApprovalWorkflowService
         $stepRows = [];
         foreach ($stages as $index => $stage) {
             $order = $index + 1;
+            $roleSlugs = $this->extractStageRoleSlugs($stage);
+            $requiredPermission = ! empty($stage['required_permission']) ? trim((string) $stage['required_permission']) : null;
             $stepRows[] = [
                 'approval_request_id' => $approval->id,
                 'step_order' => $order,
                 'label' => trim((string) ($stage['label'] ?? "Stage {$order}")),
-                'required_role_slug' => ! empty($stage['role_slug']) ? strtolower((string) $stage['role_slug']) : null,
+                'required_role_slug' => $roleSlugs[0] ?? null,
+                'required_role_slugs' => $roleSlugs !== [] ? json_encode($roleSlugs, JSON_THROW_ON_ERROR) : null,
+                'required_permission' => $requiredPermission,
                 'required_user_id' => ! empty($stage['user_id']) ? (int) $stage['user_id'] : null,
                 'status' => $order === 1 ? 'pending' : 'waiting',
                 'created_at' => $now,
@@ -785,21 +839,12 @@ class ApprovalWorkflowService
             return;
         }
 
+        $activeMembers = $this->loadActiveWorkspaceMembers($business);
         $targets = collect();
-        if ($step->required_user_id) {
-            $targets->push((int) $step->required_user_id);
-        } elseif (! empty($step->required_role_slug)) {
-            $roleSlug = strtolower($step->required_role_slug);
-            $members = $business->users()
-                ->wherePivot('status', 'active')
-                ->wherePivot('role', $roleSlug)
-                ->pluck('users.id');
-            $targets = $targets->merge($members);
-            if ($roleSlug === 'owner') {
-                $targets->push((int) $business->owner_id);
+        foreach ($activeMembers as $member) {
+            if ($this->stepEligibilityDenial($member['id'], $member['role'], $member['permissions'], $step) === null) {
+                $targets->push($member['id']);
             }
-        } else {
-            $targets->push((int) $business->owner_id);
         }
 
         $targets = $targets->unique()->reject(fn ($id) => (int) $id === (int) $approval->requested_by);
@@ -840,5 +885,280 @@ class ApprovalWorkflowService
                 );
             }
         }
+    }
+
+    /**
+     * @return Collection<int, array{id: int, role: string, permissions: list<string>}>
+     */
+    private function loadActiveWorkspaceMembers(Business $business): Collection
+    {
+        $members = collect();
+
+        $pivotUsers = $business->users()
+            ->wherePivot('status', 'active')
+            ->get(['users.id', 'users.name', 'users.email']);
+
+        foreach ($pivotUsers as $memberUser) {
+            $roleSlug = (int) $business->owner_id === (int) $memberUser->id
+                ? 'owner'
+                : strtolower((string) ($memberUser->pivot?->role ?? ''));
+
+            $members->put((int) $memberUser->id, [
+                'id' => (int) $memberUser->id,
+                'role' => $roleSlug,
+                'permissions' => $this->roleService->effectivePermissions($business, $memberUser),
+            ]);
+        }
+
+        if ($business->owner_id && ! $members->has((int) $business->owner_id)) {
+            $ownerUser = User::find($business->owner_id);
+            if ($ownerUser) {
+                $members->put((int) $ownerUser->id, [
+                    'id' => (int) $ownerUser->id,
+                    'role' => 'owner',
+                    'permissions' => $this->roleService->effectivePermissions($business, $ownerUser),
+                ]);
+            }
+        }
+
+        return $members->values();
+    }
+
+    /**
+     * @param  array<string, mixed>  $stage
+     * @return list<string>
+     */
+    private function extractStageRoleSlugs(array $stage): array
+    {
+        $raw = [];
+        if (! empty($stage['role_slugs']) && is_array($stage['role_slugs'])) {
+            $raw = $stage['role_slugs'];
+        } elseif (! empty($stage['role_slug'])) {
+            $raw = [$stage['role_slug']];
+        }
+
+        return collect($raw)
+            ->map(fn ($slug): string => strtolower(trim((string) $slug)))
+            ->filter(fn (string $slug): bool => $slug !== '')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function stepAllowedRoles(ApprovalStep $step): array
+    {
+        $raw = is_array($step->required_role_slugs) && $step->required_role_slugs !== []
+            ? $step->required_role_slugs
+            : (! empty($step->required_role_slug) ? [$step->required_role_slug] : []);
+
+        return collect($raw)
+            ->map(fn ($slug): string => strtolower(trim((string) $slug)))
+            ->filter(fn (string $slug): bool => $slug !== '')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  list<string>  $actorPermissions
+     * @param  Collection<int, User>|null  $users
+     */
+    private function stepEligibilityDenial(
+        int $actorId,
+        string $actorRole,
+        array $actorPermissions,
+        ApprovalStep $step,
+        ?Collection $users = null,
+    ): ?string {
+        if ($step->required_user_id && (int) $step->required_user_id !== $actorId) {
+            $assigned = $users?->get((int) $step->required_user_id);
+
+            return $assigned
+                ? "Assigned to {$assigned->name}."
+                : 'This stage is assigned to a specific designated approver.';
+        }
+
+        $allowedRoles = $this->stepAllowedRoles($step);
+        if ($allowedRoles !== [] && ! in_array($actorRole, $allowedRoles, true)) {
+            if (count($allowedRoles) === 1) {
+                return "Stage {$step->step_order} ({$step->label}) requires the '{$allowedRoles[0]}' role.";
+            }
+
+            return "Stage {$step->step_order} ({$step->label}) requires one of these roles: ".implode(', ', $allowedRoles).'.';
+        }
+
+        $requiredPermission = ! empty($step->required_permission) ? trim((string) $step->required_permission) : null;
+        if ($requiredPermission !== null && ! in_array($requiredPermission, $actorPermissions, true)) {
+            return "Stage {$step->step_order} ({$step->label}) requires the '{$requiredPermission}' permission.";
+        }
+
+        return null;
+    }
+
+    /**
+     * Evaluate separation of duties with automatic solo-founder / low-headcount fallback.
+     *
+     * @param  Collection<int, array{id: int, role: string, permissions: list<string>}>  $activeMembers
+     * @return array{allowed: bool, solo_fallback: bool, reason: ?string}
+     */
+    private function evaluateMakerChecker(
+        ?ApprovalPolicy $policy,
+        ?ApprovalStep $step,
+        int $requestedBy,
+        int $actorId,
+        Collection $activeMembers,
+        Business $business,
+    ): array {
+        $requireMakerChecker = $policy ? (bool) $policy->require_maker_checker : true;
+        if (! $requireMakerChecker || $actorId !== $requestedBy) {
+            return ['allowed' => true, 'solo_fallback' => false, 'reason' => null];
+        }
+
+        $soloFallbackEnabled = $policy ? (bool) ($policy->solo_fallback_enabled ?? true) : true;
+        $minApprovers = $policy ? max(2, (int) ($policy->min_approvers_for_dual_control ?? 2)) : 2;
+
+        if (! $soloFallbackEnabled) {
+            return [
+                'allowed' => false,
+                'solo_fallback' => false,
+                'reason' => 'Separation of duties: strict dual control blocks self-approval even on solo workspaces.',
+            ];
+        }
+
+        $otherEligible = $activeMembers->filter(function (array $member) use ($requestedBy, $step): bool {
+            if ($member['id'] === $requestedBy) {
+                return false;
+            }
+            if ($step) {
+                return $this->stepEligibilityDenial($member['id'], $member['role'], $member['permissions'], $step) === null;
+            }
+
+            return in_array($member['role'], ['owner', 'manager', 'administrator'], true);
+        });
+
+        if ($otherEligible->isEmpty()) {
+            return [
+                'allowed' => true,
+                'solo_fallback' => true,
+                'reason' => 'Solo-approver fallback: no other eligible approver exists for this stage.',
+            ];
+        }
+
+        $teamSize = max(1, $activeMembers->count());
+        if ($teamSize < $minApprovers) {
+            return [
+                'allowed' => true,
+                'solo_fallback' => true,
+                'reason' => "Team threshold fallback: {$teamSize} active member(s), below the dual-control threshold of {$minApprovers}.",
+            ];
+        }
+
+        return [
+            'allowed' => false,
+            'solo_fallback' => false,
+            'reason' => "Waiting on another eligible team member (separation of duties: {$otherEligible->count()} other approver(s) available).",
+        ];
+    }
+
+    /**
+     * Find pending approval requests stalled past $staleHours and emit `approval.overdue`
+     * into Automation Workflows at most once every 24 hours per request.
+     */
+    public function escalateOverdueApprovals(Business $business, int $staleHours = 24): int
+    {
+        if (! $this->entitlements->canUseApprovals($business)) {
+            return 0;
+        }
+
+        $this->tenancy->ensureProvisioned($business);
+        $cutoff = now()->subHours(max(1, $staleHours));
+        $reEscalationCutoff = now()->subHours(24);
+
+        /** @var Collection<int, ApprovalRequest> $candidates */
+        $candidates = $this->tenancy->runForBusiness($business, function () use ($cutoff): Collection {
+            if (! Schema::connection('tenant')->hasTable('approval_requests')) {
+                return collect();
+            }
+
+            return ApprovalRequest::query()
+                ->with('steps')
+                ->where('status', 'pending')
+                ->where(function ($q) use ($cutoff): void {
+                    $q->where('reviewed_at', '<=', $cutoff)
+                        ->orWhere(function ($q2) use ($cutoff): void {
+                            $q2->whereNull('reviewed_at')->where('created_at', '<=', $cutoff);
+                        });
+                })
+                ->limit(100)
+                ->get();
+        });
+
+        if ($candidates->isEmpty()) {
+            return 0;
+        }
+
+        $engine = app(WorkflowEngineService::class);
+        $requesterIds = $candidates->pluck('requested_by')->filter()->unique()->values()->all();
+        $requesters = $requesterIds !== []
+            ? User::whereIn('id', $requesterIds)->get()->keyBy('id')
+            : collect();
+
+        $escalated = 0;
+
+        foreach ($candidates as $approval) {
+            $meta = is_array($approval->metadata) ? $approval->metadata : [];
+            $lastEscalatedRaw = $meta['last_escalated_at'] ?? null;
+            if (is_string($lastEscalatedRaw) && $lastEscalatedRaw !== '') {
+                try {
+                    if (\Illuminate\Support\Carbon::parse($lastEscalatedRaw)->gt($reEscalationCutoff)) {
+                        continue;
+                    }
+                } catch (\Throwable) {
+                    // Proceed if timestamp could not be parsed cleanly.
+                }
+            }
+
+            $activeStep = $approval->steps->firstWhere('step_order', (int) $approval->current_step_order);
+            $stageStart = $approval->reviewed_at ?? $approval->created_at ?? now();
+            $hoursPending = max(1, (int) $stageStart->diffInHours(now()));
+            $requester = $approval->requested_by ? $requesters->get((int) $approval->requested_by) : null;
+            $currency = strtoupper((string) ($business->currency ?: 'NGN'));
+            $amountFormatted = \Modules\Shared\Services\Money::formatCurrency((int) ($approval->amount_kobo ?? 0), $currency);
+
+            $engine->trigger($business, 'approval.overdue', [
+                'entity_type' => 'ApprovalRequest',
+                'entity_id' => $approval->id,
+                'title' => $approval->title,
+                'reference' => (string) ($meta['invoice_number'] ?? $meta['reference'] ?? "APR-{$approval->id}"),
+                'amount_kobo' => (int) ($approval->amount_kobo ?? 0),
+                'amount' => $amountFormatted,
+                'currency' => $currency,
+                'actor_name' => $requester?->name ?? 'Team Member',
+                'stage_label' => $activeStep?->label ?? "Stage {$approval->current_step_order}",
+                'hours_pending' => $hoursPending,
+                'notify_user_id' => (int) $business->owner_id,
+            ], $requester);
+
+            $this->tenancy->runForBusiness($business, function () use ($approval, $meta): void {
+                $meta['last_escalated_at'] = now()->toIso8601String();
+                ApprovalRequest::whereKey($approval->id)->update([
+                    'metadata' => json_encode($meta, JSON_THROW_ON_ERROR),
+                ]);
+            });
+
+            $this->audit->log($business, $requester, 'approval.stage_overdue_escalated', null, [
+                'approval_request_id' => $approval->id,
+                'action_key' => $approval->action_key,
+                'stage_label' => $activeStep?->label,
+                'hours_pending' => $hoursPending,
+            ]);
+
+            $escalated++;
+        }
+
+        return $escalated;
     }
 }

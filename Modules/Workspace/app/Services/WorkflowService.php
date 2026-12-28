@@ -3,10 +3,12 @@
 namespace Modules\Workspace\Services;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\WorkflowLog;
-use Modules\Shared\Models\Tenant\WorkflowRule;
+use Modules\Operations\Models\WorkflowLog;
+use Modules\Operations\Models\WorkflowRule;
+use Modules\Shared\Support\SecurityHelpers;
 use Modules\Workspace\Services\WorkflowEngineService;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class WorkflowService
 {
@@ -30,11 +32,68 @@ class WorkflowService
             ->limit(30)
             ->get();
 
+        $members = collect();
+        if ($business->owner) {
+            $members->push([
+                'id' => (int) $business->owner->id,
+                'name' => $business->owner->name,
+                'email' => $business->owner->email,
+                'role' => 'owner',
+            ]);
+        }
+        $business->users()
+            ->select(['users.id', 'users.name', 'users.email'])
+            ->get()
+            ->each(function ($user) use ($members): void {
+                if (! $members->contains('id', (int) $user->id)) {
+                    $members->push([
+                        'id' => (int) $user->id,
+                        'name' => $user->name,
+                        'email' => $user->email,
+                        'role' => (string) ($user->pivot->role ?? 'member'),
+                    ]);
+                }
+            });
+
         return [
             'rules' => $rules,
             'logs' => $logs,
             'supported_triggers' => WorkflowEngineService::SUPPORTED_TRIGGERS,
+            'trigger_catalog' => WorkflowEngineService::triggerCatalog(),
+            'team_members' => $members->values()->all(),
         ];
+    }
+
+    /**
+     * Validate rule actions (team membership and webhook URL SSRF safety).
+     *
+     * @param  list<array<string, mixed>>  $actions
+     */
+    public function validateActions(Business $business, array $actions): void
+    {
+        foreach ($actions as $index => $action) {
+            if (! empty($action['user_id'])) {
+                $this->ensureBusinessMember($business, (int) $action['user_id'], "actions.{$index}.user_id");
+            }
+            if (! empty($action['assignee_id'])) {
+                $this->ensureBusinessMember($business, (int) $action['assignee_id'], "actions.{$index}.assignee_id");
+            }
+            if (($action['type'] ?? '') === 'send_webhook') {
+                $webhookUrl = trim((string) ($action['webhook_url'] ?? ''));
+                if ($webhookUrl === '') {
+                    throw ValidationException::withMessages([
+                        "actions.{$index}.webhook_url" => ['A valid HTTPS/HTTP webhook URL is required.'],
+                    ]);
+                }
+                try {
+                    SecurityHelpers::assertSafeOutboundUrl($webhookUrl);
+                } catch (Throwable $e) {
+                    throw ValidationException::withMessages([
+                        "actions.{$index}.webhook_url" => [$e->getMessage()],
+                    ]);
+                }
+            }
+        }
     }
 
     public function ensureBusinessMember(Business $business, int $userId, string $field): void
@@ -59,20 +118,9 @@ class WorkflowService
             ->where('is_active', true)
             ->get();
 
-        $matched = $activeRules->filter(function (WorkflowRule $rule) use ($sampleContext): bool {
-            $conditions = $rule->conditions ?? [];
-            if (isset($conditions['min_amount_kobo']) && (int) ($sampleContext['amount_kobo'] ?? 0) < (int) $conditions['min_amount_kobo']) {
-                return false;
-            }
-            if (! empty($conditions['category']) && (string) ($sampleContext['category'] ?? '') !== (string) $conditions['category']) {
-                return false;
-            }
-            if (! empty($conditions['stage']) && (string) ($sampleContext['stage'] ?? '') !== (string) $conditions['stage']) {
-                return false;
-            }
-
-            return true;
-        })->values();
+        $matched = $activeRules->filter(
+            fn (WorkflowRule $rule): bool => $this->workflows->matchesConditions($rule->conditions ?? [], $sampleContext)
+        )->values();
 
         return [
             'dry_run' => true,

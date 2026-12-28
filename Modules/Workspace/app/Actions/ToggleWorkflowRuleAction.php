@@ -3,7 +3,7 @@
 namespace Modules\Workspace\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\WorkflowRule;
+use Modules\Operations\Models\WorkflowRule;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 

@@ -2,8 +2,8 @@
 
 namespace Modules\Workspace\Actions;
 
-use Modules\Shared\Models\Tenant\WorkflowLog;
-use Modules\Shared\Models\Tenant\WorkflowRule;
+use Modules\Operations\Models\WorkflowLog;
+use Modules\Operations\Models\WorkflowRule;
 
 class RecordWorkflowExecutionAction
 {

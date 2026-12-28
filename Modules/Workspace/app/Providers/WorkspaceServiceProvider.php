@@ -2,11 +2,22 @@
 
 namespace Modules\Workspace\Providers;
 
-use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Shared\Copilot\CopilotSkillRegistry;
+use Modules\Workspace\Console\Commands\SendMorningLedgerDigestCommand;
+use Modules\Workspace\Copilot\WorkspaceAssistantCopilotSkill;
+use Nwidart\Modules\Support\ModuleServiceProvider;
 
 class WorkspaceServiceProvider extends ModuleServiceProvider
 {
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->afterResolving(CopilotSkillRegistry::class, function (CopilotSkillRegistry $registry): void {
+            $registry->register($this->app->make(WorkspaceAssistantCopilotSkill::class));
+        });
+    }
     /**
      * The name of the module.
      */
@@ -22,7 +33,9 @@ class WorkspaceServiceProvider extends ModuleServiceProvider
      *
      * @var string[]
      */
-    // protected array $commands = [];
+    protected array $commands = [
+        SendMorningLedgerDigestCommand::class,
+    ];
 
     /**
      * Provider classes to register.
@@ -47,8 +60,8 @@ class WorkspaceServiceProvider extends ModuleServiceProvider
      * 
      * @param $schedule
      */
-    // protected function configureSchedules(Schedule $schedule): void
-    // {
-    //     $schedule->command('inspire')->hourly();
-    // }
+    protected function configureSchedules(Schedule $schedule): void
+    {
+        $schedule->command('workspace:morning-ledger-digest')->dailyAt('08:00');
+    }
 }

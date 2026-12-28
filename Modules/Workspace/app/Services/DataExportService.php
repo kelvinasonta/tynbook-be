@@ -8,11 +8,12 @@ use Modules\Customers\Models\Customer;
 use Modules\Invoicing\Models\Invoice;
 use Modules\Payments\Models\Payment;
 use Modules\Payments\Models\Receipt;
-use Modules\Shared\Models\Tenant\CompanyDocument;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\IncomeEntry;
+use Modules\Documents\Models\CompanyDocument;
+use Modules\Finance\Models\Expense;
+use Modules\Finance\Models\IncomeEntry;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
@@ -33,7 +34,7 @@ class DataExportService
     public function exportCustomersCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.customers_csv', null, ['format' => $format], $ip);
-        $base = "tynbook-customers-{$business->id}-".now()->format('Y-m-d');
+        $base = PlatformBrand::slug()."-customers-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Customers', $format, fn ($fp) => $this->writeCustomersCsv($fp, $business));
     }
@@ -41,7 +42,7 @@ class DataExportService
     public function exportInvoicesCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.invoices_csv', null, ['format' => $format], $ip);
-        $base = "tynbook-invoices-{$business->id}-".now()->format('Y-m-d');
+        $base = PlatformBrand::slug()."-invoices-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Invoices', $format, fn ($fp) => $this->writeInvoicesCsv($fp, $business));
     }
@@ -49,7 +50,7 @@ class DataExportService
     public function exportTransactionsCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.transactions_csv', null, ['format' => $format], $ip);
-        $base = "tynbook-transactions-{$business->id}-".now()->format('Y-m-d');
+        $base = PlatformBrand::slug()."-transactions-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Transactions', $format, fn ($fp) => $this->writeTransactionsCsv($fp, $business));
     }
@@ -57,7 +58,7 @@ class DataExportService
     public function exportExpensesCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.expenses_csv', null, ['format' => $format], $ip);
-        $base = "tynbook-expenses-{$business->id}-".now()->format('Y-m-d');
+        $base = PlatformBrand::slug()."-expenses-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Expenses', $format, fn ($fp) => $this->writeExpensesCsv($fp, $business));
     }
@@ -65,7 +66,7 @@ class DataExportService
     public function exportFinancialReportCsv(Business $business, User $actor, ?string $ip, string $format = 'csv'): StreamedResponse|BinaryFileResponse
     {
         $this->audit->log($business, $actor, 'export.financial_report_csv', null, ['format' => $format], $ip);
-        $base = "tynbook-financial-statement-{$business->id}-".now()->format('Y-m-d');
+        $base = PlatformBrand::slug()."-financial-statement-{$business->id}-".now()->format('Y-m-d');
 
         return SpreadsheetExporter::downloadFromCsvWriter($base, 'Financial Statement', $format, fn ($fp) => $this->writeFinancialReportCsv($fp, $business));
     }
@@ -135,7 +136,7 @@ class DataExportService
             'files_packaged' => $added,
         ], $ip);
 
-        $downloadName = "tynbook-company-documents-{$business->id}-".now()->format('Y-m-d').'.zip';
+        $downloadName = PlatformBrand::slug()."-company-documents-{$business->id}-".now()->format('Y-m-d').'.zip';
 
         return response()
             ->download($tmpZip, $downloadName, [
@@ -158,6 +159,15 @@ class DataExportService
             abort(500, 'Unable to create full export archive.');
         }
 
+        $tempArtifacts = [];
+        $makeTemp = function (string $prefix) use (&$tempArtifacts): string {
+            $path = tempnam(sys_get_temp_dir(), $prefix);
+            abort_if($path === false, 500, 'Unable to allocate temporary export file.');
+            $tempArtifacts[] = $path;
+
+            return $path;
+        };
+
         $orgData = [
             'exported_at' => now()->toIso8601String(),
             'exported_by' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email],
@@ -170,68 +180,113 @@ class DataExportService
         ];
         $zip->addFromString('organization.json', json_encode($orgData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) ?: '{}');
 
-        $zip->addFromString('csv/customers.csv', $this->renderCsvToString(fn ($fp) => $this->writeCustomersCsv($fp, $business)));
-        $zip->addFromString('csv/invoices.csv', $this->renderCsvToString(fn ($fp) => $this->writeInvoicesCsv($fp, $business)));
-        $zip->addFromString('csv/transactions.csv', $this->renderCsvToString(fn ($fp) => $this->writeTransactionsCsv($fp, $business)));
-        $zip->addFromString('csv/receipts.csv', $this->renderCsvToString(fn ($fp) => $this->writeReceiptsCsv($fp, $business)));
-        $zip->addFromString('csv/expenses.csv', $this->renderCsvToString(fn ($fp) => $this->writeExpensesCsv($fp, $business)));
-        $zip->addFromString('csv/financial_statement.csv', $this->renderCsvToString(fn ($fp) => $this->writeFinancialReportCsv($fp, $business)));
-        $zip->addFromString('csv/audit_logs.csv', $this->renderCsvToString(fn ($fp) => $this->writeAuditLogsCsv($fp, $business)));
+        $csvWriters = [
+            'csv/customers.csv' => fn ($fp) => $this->writeCustomersCsv($fp, $business),
+            'csv/invoices.csv' => fn ($fp) => $this->writeInvoicesCsv($fp, $business),
+            'csv/transactions.csv' => fn ($fp) => $this->writeTransactionsCsv($fp, $business),
+            'csv/receipts.csv' => fn ($fp) => $this->writeReceiptsCsv($fp, $business),
+            'csv/expenses.csv' => fn ($fp) => $this->writeExpensesCsv($fp, $business),
+            'csv/financial_statement.csv' => fn ($fp) => $this->writeFinancialReportCsv($fp, $business),
+            'csv/audit_logs.csv' => fn ($fp) => $this->writeAuditLogsCsv($fp, $business),
+        ];
+        foreach ($csvWriters as $zipName => $writer) {
+            $csvTmp = $makeTemp('tynbook_csv_');
+            $fp = fopen($csvTmp, 'w');
+            if ($fp !== false) {
+                $writer($fp);
+                fclose($fp);
+                $zip->addFile($csvTmp, $zipName);
+            }
+        }
 
         $this->tenancy->ensureProvisioned($business);
-        $tenantSnapshot = $this->tenancy->runForBusiness($business, function () use ($business): array {
+        $tenantJsonTmp = $makeTemp('tynbook_tenant_');
+        $tenantTablesCount = 0;
+        $docsCount = 0;
+
+        $this->tenancy->runForBusiness($business, function () use ($business, $tenantJsonTmp, $zip, $makeTemp, &$tenantTablesCount, &$docsCount): void {
             $tables = $this->tenancy->listTables($business);
             $conn = DB::connection('tenant');
             $schema = Schema::connection('tenant');
-            $dump = [];
+
+            $fp = fopen($tenantJsonTmp, 'w');
+            abort_if($fp === false, 500, 'Unable to stream tenant tables.');
+            fwrite($fp, "{\n");
+            $firstTable = true;
 
             foreach ($tables as $table) {
                 if ($table === 'migrations') {
                     continue;
                 }
+                $tenantTablesCount++;
+                if (! $firstTable) {
+                    fwrite($fp, ",\n");
+                }
+                $firstTable = false;
+                fwrite($fp, json_encode($table).': [');
+                $firstRow = true;
 
-                $rows = [];
+                $writeRow = static function (object $row) use ($fp, &$firstRow): void {
+                    if (! $firstRow) {
+                        fwrite($fp, ',');
+                    }
+                    $firstRow = false;
+                    fwrite($fp, json_encode($row, JSON_UNESCAPED_SLASHES) ?: '{}');
+                };
+
                 if ($schema->hasColumn($table, 'id')) {
-                    $conn->table($table)->orderBy('id')->chunkById(200, function ($chunk) use (&$rows): void {
+                    $conn->table($table)->orderBy('id')->chunkById(200, function ($chunk) use ($writeRow): void {
                         foreach ($chunk as $row) {
-                            $rows[] = $row;
+                            $writeRow($row);
                         }
                     });
                 } else {
-                    foreach ($conn->table($table)->get() as $row) {
-                        $rows[] = $row;
+                    foreach ($conn->table($table)->cursor() as $row) {
+                        $writeRow($row);
                     }
                 }
-                $dump[$table] = $rows;
+                fwrite($fp, ']');
             }
+            fwrite($fp, "\n}\n");
+            fclose($fp);
 
-            return $dump;
+            if ($schema->hasTable('company_documents')) {
+                $expectedPrefix = "tenants/{$business->id}/documents/";
+                $privateDisk = Storage::disk((string) config('filesystems.private_disk', 's3'));
+                $conn->table('company_documents')->orderBy('id')->chunkById(100, function ($docs) use ($zip, $makeTemp, $expectedPrefix, $privateDisk, &$docsCount): void {
+                    foreach ($docs as $doc) {
+                        $path = (string) ($doc->storage_path ?? '');
+                        $orig = (string) ($doc->original_name ?? "doc-{$doc->id}");
+                        $folder = (string) ($doc->folder ?? 'general');
+                        if ($path !== '' && str_starts_with($path, $expectedPrefix) && $privateDisk->exists($path)) {
+                            $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', $orig);
+                            $stream = $privateDisk->readStream($path);
+                            if (is_resource($stream)) {
+                                $docTmp = $makeTemp('tynbook_doc_');
+                                $out = fopen($docTmp, 'w');
+                                if ($out !== false) {
+                                    stream_copy_to_stream($stream, $out);
+                                    fclose($out);
+                                    $zip->addFile($docTmp, "documents/{$folder}/{$doc->id}_{$safeName}");
+                                    $docsCount++;
+                                }
+                                fclose($stream);
+                            }
+                        }
+                    }
+                });
+            }
         });
-        $zip->addFromString(
-            'tenant_data/isolated_tables.json',
-            json_encode($tenantSnapshot, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) ?: '{}'
-        );
+        $zip->addFile($tenantJsonTmp, 'tenant_data/isolated_tables.json');
 
-        $docsCount = 0;
         if (! empty($business->logo_path) && Storage::disk((string) config('filesystems.public_disk', 's3'))->exists($business->logo_path)) {
             $ext = pathinfo($business->logo_path, PATHINFO_EXTENSION) ?: 'png';
             $zip->addFromString("branding/logo.{$ext}", Storage::disk((string) config('filesystems.public_disk', 's3'))->get($business->logo_path));
         }
-        $docs = $tenantSnapshot['company_documents'] ?? [];
-        $expectedPrefix = "tenants/{$business->id}/documents/";
-        foreach ($docs as $doc) {
-            $path = (string) ($doc->storage_path ?? '');
-            $orig = (string) ($doc->original_name ?? "doc-{$doc->id}");
-            $folder = (string) ($doc->folder ?? 'general');
-            if ($path !== '' && str_starts_with($path, $expectedPrefix) && Storage::disk((string) config('filesystems.private_disk', 's3'))->exists($path)) {
-                $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', $orig);
-                $zip->addFromString("documents/{$folder}/{$doc->id}_{$safeName}", Storage::disk((string) config('filesystems.private_disk', 's3'))->get($path));
-                $docsCount++;
-            }
-        }
 
+        $brandName = PlatformBrand::name();
         $readme = implode("\n", [
-            'TynBook Business OS — Complete Organization Data Export',
+            "{$brandName} Business OS — Complete Organization Data Export",
             '==========================================================',
             "Organization: {$business->name} (ID: {$business->id})",
             'Currency: '.($business->currency ?: 'NGN'),
@@ -249,12 +304,16 @@ class DataExportService
         $zip->addFromString('README.txt', $readme);
         $zip->close();
 
+        foreach ($tempArtifacts as $artifact) {
+            @unlink($artifact);
+        }
+
         $this->audit->log($business, $user, 'export.full_archive', $business, [
             'documents_packaged' => $docsCount,
-            'tenant_tables_count' => count($tenantSnapshot),
+            'tenant_tables_count' => $tenantTablesCount,
         ], $ip);
 
-        $downloadName = "tynbook-full-export-{$business->id}-".now()->format('Y-m-d').'.zip';
+        $downloadName = PlatformBrand::slug()."-full-export-{$business->id}-".now()->format('Y-m-d').'.zip';
 
         return response()
             ->download($tmpZip, $downloadName, [
@@ -565,7 +624,7 @@ class DataExportService
         $grossCashInKobo = $collectedPaymentsKobo + $otherIncomeKobo;
         $netCashflowKobo = $grossCashInKobo - $expensesTotalKobo;
 
-        fputcsv($fp, ['TynBook Financial Statement Summary', $business->name, now()->toDateString(), $currency]);
+        fputcsv($fp, [PlatformBrand::name().' Financial Statement Summary', $business->name, now()->toDateString(), $currency]);
         fputcsv($fp, ['Metric', 'Amount', 'Currency']);
         fputcsv($fp, ['Total Invoiced Revenue (Net Payable)', number_format($invoicedTotalKobo / 100, 2, '.', ''), $currency]);
         fputcsv($fp, ['Confirmed Invoice Collections', number_format($collectedPaymentsKobo / 100, 2, '.', ''), $currency]);

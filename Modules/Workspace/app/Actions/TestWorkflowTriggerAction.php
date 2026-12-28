@@ -3,7 +3,7 @@
 namespace Modules\Workspace\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\WorkflowLog;
+use Modules\Operations\Models\WorkflowLog;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Workspace\Services\WorkflowEngineService;
@@ -37,6 +37,8 @@ class TestWorkflowTriggerAction
             'quantity' => 2,
             'reorder_level' => 5,
             'task_title' => 'Sample Operations Task',
+            'stage_label' => 'Finance Review',
+            'hours_pending' => 26,
             'actor_name' => $actor->name,
             'notify_user_id' => $actor->id,
             'test_mode' => true,

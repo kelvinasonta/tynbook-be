@@ -53,6 +53,10 @@ class Business extends Model
         'paystack_secret_key',
         'bachs_secret_key',
         'bachs_webhook_secret',
+        'flutterwave_public_key',
+        'flutterwave_secret_key',
+        'flutterwave_encryption_key',
+        'flutterwave_webhook_secret',
         'paystack_customer_code',
         'paystack_subscription_code',
         'default_vat_rate',
@@ -67,10 +71,15 @@ class Business extends Model
         'einvoice_endpoint_url',
         'einvoice_client_id',
         'einvoice_api_secret',
+        'whatsapp_mode',
         'whatsapp_token',
+        'whatsapp_app_secret',
         'whatsapp_phone_number_id',
         'whatsapp_api_version',
         'whatsapp_template_namespace',
+        'owner_daily_brief_enabled',
+        'owner_daily_brief_hour',
+        'owner_daily_brief_timezone',
         'termii_api_key',
         'termii_sender_id',
         'termii_channel',
@@ -116,8 +125,12 @@ class Business extends Model
         'paystack_secret_key',
         'bachs_secret_key',
         'bachs_webhook_secret',
+        'flutterwave_secret_key',
+        'flutterwave_encryption_key',
+        'flutterwave_webhook_secret',
         'einvoice_api_secret',
         'whatsapp_token',
+        'whatsapp_app_secret',
         'termii_api_key',
         'paystack_email_token',
         'logo_path',
@@ -127,7 +140,9 @@ class Business extends Model
         'logo_url',
         'has_einvoice_credentials',
         'has_whatsapp_credentials',
+        'has_whatsapp_app_secret',
         'has_termii_credentials',
+        'has_flutterwave_credentials',
         'onboarding_completed',
     ];
 
@@ -184,9 +199,19 @@ class Business extends Model
         return ! empty($this->whatsapp_token) && ! empty($this->whatsapp_phone_number_id);
     }
 
+    public function getHasWhatsappAppSecretAttribute(): bool
+    {
+        return ! empty($this->whatsapp_app_secret);
+    }
+
     public function getHasTermiiCredentialsAttribute(): bool
     {
         return ! empty($this->termii_api_key);
+    }
+
+    public function getHasFlutterwaveCredentialsAttribute(): bool
+    {
+        return ! empty($this->flutterwave_secret_key);
     }
 
     public function getOnboardingCompletedAttribute(): bool
@@ -209,6 +234,8 @@ class Business extends Model
             'late_fee_fixed_kobo' => 'integer',
             'late_fee_grace_days' => 'integer',
             'late_fee_max_kobo' => 'integer',
+            'owner_daily_brief_enabled' => 'boolean',
+            'owner_daily_brief_hour' => 'integer',
             'notification_preferences' => 'array',
             'invoice_preferences' => 'array',
             'trial_ends_at' => 'datetime',
@@ -230,8 +257,12 @@ class Business extends Model
             'paystack_secret_key' => 'encrypted',
             'bachs_secret_key' => 'encrypted',
             'bachs_webhook_secret' => 'encrypted',
+            'flutterwave_secret_key' => 'encrypted',
+            'flutterwave_encryption_key' => 'encrypted',
+            'flutterwave_webhook_secret' => 'encrypted',
             'einvoice_api_secret' => 'encrypted',
             'whatsapp_token' => 'encrypted',
+            'whatsapp_app_secret' => 'encrypted',
             'termii_api_key' => 'encrypted',
             'paystack_email_token' => 'encrypted',
         ];

@@ -6,6 +6,7 @@ use Modules\Workspace\Http\Controllers\AuditLogController;
 use Modules\Workspace\Http\Controllers\DataExportController;
 use Modules\Workspace\Http\Controllers\DataOwnershipController;
 use Modules\Workspace\Http\Controllers\ExportJobController;
+use Modules\Workspace\Http\Controllers\LedgerInsightsController;
 use Modules\Workspace\Http\Controllers\ModuleController;
 use Modules\Workspace\Http\Controllers\OnboardingController;
 use Modules\Workspace\Http\Controllers\OrganizationController;
@@ -58,6 +59,10 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // Modules & Tenancy
     Route::get('/modules', [ModuleController::class, 'index']);
     Route::put('/modules', [ModuleController::class, 'update']);
+
+    // Shared Ledger Intelligence (directly accessible without Assistant)
+    Route::get('/ledger/insights', [LedgerInsightsController::class, 'insights']);
+    Route::get('/ledger/customers/{customer}/risk', [LedgerInsightsController::class, 'customerRisk']);
     Route::put('/modules/focus', [ModuleController::class, 'updateFocus']);
     Route::get('/tenancy/details', [ModuleController::class, 'tenancyDetails']);
     Route::post('/tenancy/backup', [ModuleController::class, 'createBackup']);
@@ -66,6 +71,7 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // Workflows & Approvals
     Route::get('/workflows', [WorkflowController::class, 'index']);
     Route::post('/workflows', [WorkflowController::class, 'store']);
+    Route::put('/workflows/{ruleId}', [WorkflowController::class, 'update']);
     Route::post('/workflows/{ruleId}/toggle', [WorkflowController::class, 'toggle']);
     Route::delete('/workflows/{ruleId}', [WorkflowController::class, 'destroy']);
     Route::post('/workflows/test-trigger', [WorkflowController::class, 'testTrigger']);

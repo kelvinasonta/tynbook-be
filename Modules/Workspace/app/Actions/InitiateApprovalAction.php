@@ -4,8 +4,8 @@ namespace Modules\Workspace\Actions;
 
 use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\Invoice;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
+use Modules\Finance\Models\Expense;
+use Modules\Inventory\Models\PurchaseOrder;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ApprovalWorkflowService;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
