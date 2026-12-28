@@ -3,6 +3,7 @@
 namespace Modules\Invoicing\Http\Controllers;
 
 use Modules\Invoicing\Actions\CreateChaserRuleAction;
+use Modules\Invoicing\Actions\DeleteChaserRuleAction;
 use Modules\Invoicing\Actions\UpdateChaserChannelSettingsAction;
 use Modules\Invoicing\Actions\UpdateChaserRuleAction;
 use Modules\Customers\Actions\UpdateCustomerCommunicationPreferencesAction;
@@ -126,18 +127,13 @@ class ChaserController extends Controller
     public function deleteRule(
         Request $request,
         ChaserRule $chaserRule,
-        AuditLogger $audit
+        DeleteChaserRuleAction $action
     ): JsonResponse {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($chaserRule->business_id, $business);
         $this->authorizePermission($request, $business, 'templates.edit');
 
-        $ruleName = $chaserRule->name;
-        $chaserRule->delete();
-
-        $audit->log($business, $request->user(), 'chaser.rule_deleted', null, [
-            'rule_name' => $ruleName,
-        ], $request->ip());
+        $action->execute($business, $chaserRule, $request->user(), $request->ip());
 
         return response()->json(['message' => 'Chaser rule deleted.']);
     }
@@ -167,11 +163,45 @@ class ChaserController extends Controller
             is_string($request->query('channel')) ? $request->query('channel') : null,
             is_string($request->query('event_type')) ? $request->query('event_type') : null,
             is_string($request->query('search')) ? $request->query('search') : null,
-            $this->perPage($request, 50),
+            $this->perPage($request, 10),
         );
 
         return response()->json([
             'logs' => $paginator->items(),
+            'meta' => $this->paginationMeta($paginator),
+        ]);
+    }
+
+    public function promises(Request $request): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeAnyPermission($request, $business, ['invoices.view', 'templates.view']);
+
+        $paginator = $this->chaserQuery->paginatePromises(
+            $business,
+            is_string($request->query('state')) ? $request->query('state') : null,
+            $this->perPage($request, 10),
+        );
+
+        return response()->json([
+            'promises' => $paginator->items(),
+            'meta' => $this->paginationMeta($paginator),
+        ]);
+    }
+
+    public function payerProfiles(Request $request): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeAnyPermission($request, $business, ['invoices.view', 'templates.view']);
+
+        $paginator = $this->chaserQuery->paginatePayerProfiles(
+            $business,
+            is_string($request->query('tier')) ? $request->query('tier') : null,
+            $this->perPage($request, 10),
+        );
+
+        return response()->json([
+            'profiles' => $paginator->items(),
             'meta' => $this->paginationMeta($paginator),
         ]);
     }
@@ -264,7 +294,7 @@ class ChaserController extends Controller
         $this->assertBelongsToBusiness($customer->business_id, $business);
         $this->authorizePermission($request, $business, 'customers.view');
 
-        $paginator = $this->chaserQuery->paginateCustomerHistory($business, $customer, $this->perPage($request, 25));
+        $paginator = $this->chaserQuery->paginateCustomerHistory($business, $customer, $this->perPage($request, 10));
 
         return response()->json([
             'customer_id' => $customer->id,

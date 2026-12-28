@@ -8,12 +8,13 @@ use Modules\Customers\Models\Customer;
 use Modules\Invoicing\Models\Invoice;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ApprovalWorkflowService;
+use Modules\Shared\Contracts\InvoiceCreatorContract;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Invoicing\Services\InvoiceService;
 use Illuminate\Http\JsonResponse;
 use InvalidArgumentException;
 
-class CreateInvoiceAction
+class CreateInvoiceAction implements InvoiceCreatorContract
 {
     public function __construct(
         private readonly InvoiceService $invoiceService,
@@ -72,6 +73,12 @@ class CreateInvoiceAction
                 $ipAddress
             );
             if ($gate['blocked']) {
+                if ($invoice->status !== Invoice::STATUS_DRAFT) {
+                    $invoice->update([
+                        'status' => Invoice::STATUS_DRAFT,
+                        'sent_at' => null,
+                    ]);
+                }
                 $approvalGate = $gate;
             } elseif ($invoice->status === Invoice::STATUS_DRAFT) {
                 $invoice = $this->invoiceService->sendDraftInvoice(

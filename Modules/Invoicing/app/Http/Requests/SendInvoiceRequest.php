@@ -21,6 +21,7 @@ class SendInvoiceRequest extends FormRequest
             'credit_override' => ['nullable', 'boolean'],
             'credit_override_reason' => ['nullable', 'string', 'max:500'],
             'request_owner_approval' => ['nullable', 'boolean'],
+            'confirm_warnings' => ['nullable', 'boolean'],
         ];
     }
 }

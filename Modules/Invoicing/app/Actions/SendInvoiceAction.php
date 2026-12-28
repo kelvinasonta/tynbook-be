@@ -7,6 +7,7 @@ use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\Invoice;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ApprovalWorkflowService;
+use Modules\Invoicing\Services\InvoiceMistakeGuardService;
 use Modules\Invoicing\Services\InvoiceService;
 use Illuminate\Http\JsonResponse;
 use InvalidArgumentException;
@@ -16,6 +17,7 @@ class SendInvoiceAction
     public function __construct(
         private readonly InvoiceService $invoiceService,
         private readonly ApprovalWorkflowService $approvalWorkflows,
+        private readonly InvoiceMistakeGuardService $mistakeGuard,
     ) {}
 
     /**
@@ -29,6 +31,17 @@ class SendInvoiceAction
         ?string $ipAddress = null
     ): Invoice|JsonResponse {
         if ($invoice->document_type === Invoice::DOC_INVOICE && $invoice->status === Invoice::STATUS_DRAFT) {
+            if (empty($validated['confirm_warnings'])) {
+                $guard = $this->mistakeGuard->inspect($business, $invoice);
+                if ($guard['has_warnings']) {
+                    return response()->json([
+                        'code' => 'mistake_guard_warning',
+                        'message' => (string) ($guard['warnings'][0]['message'] ?? 'Review invoice warnings before sending.'),
+                        'warnings' => $guard['warnings'],
+                    ], 409);
+                }
+            }
+
             $invoice->loadMissing('customer');
             $gate = $this->approvalWorkflows->evaluateGate(
                 $business,

@@ -70,6 +70,6 @@ class UpdateInvoiceAction
             ], $ipAddress);
         }
 
-        return $fresh->load(['customer', 'template', 'items', 'payments', 'chaserLogs']);
+        return $fresh->load(['customer', 'template', 'items', 'milestones', 'creditNotes', 'payments', 'chaserLogs']);
     }
 }

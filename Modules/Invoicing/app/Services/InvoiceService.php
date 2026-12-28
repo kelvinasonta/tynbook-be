@@ -14,6 +14,7 @@ use Modules\Notifications\Services\InAppNotificationService;
 use Modules\Shared\Services\AuditLogger;
 
 use Modules\Auth\Exceptions\CreditLimitException;
+use Modules\Invoicing\Events\InvoicePaidEvent;
 use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\CatalogItem;
 use Modules\Customers\Models\Customer;
@@ -378,6 +379,7 @@ class InvoiceService
                 'method' => $data['method'] ?? 'bank_transfer',
                 'status' => $status,
                 'reference' => $reference,
+                'proof_document_uuid' => $data['proof_document_uuid'] ?? null,
                 'payer_name' => $data['payer_name'] ?? null,
                 'notes' => $data['notes'] ?? null,
                 'paid_at' => $data['paid_at'] ?? now(),
@@ -507,10 +509,13 @@ class InvoiceService
 
         $effectivePayable = max(
             0,
-            (int) $invoice->net_payable_kobo - (int) $invoice->early_discount_kobo + (int) $invoice->late_fee_kobo
+            (int) $invoice->net_payable_kobo
+            - (int) $invoice->early_discount_kobo
+            + (int) $invoice->late_fee_kobo
+            - (int) $invoice->credit_note_total_kobo
         );
 
-        if ($confirmedKobo >= $effectivePayable && $effectivePayable > 0) {
+        if ($confirmedKobo >= $effectivePayable && ($effectivePayable > 0 || (int) $invoice->credit_note_total_kobo > 0)) {
             $status = Invoice::STATUS_PAID;
             $paidAt = $invoice->paid_at ?? now();
         } elseif ($confirmedKobo > 0) {
@@ -527,13 +532,20 @@ class InvoiceService
             $paidAt = null;
         }
 
+        $wasPaid = $invoice->status === Invoice::STATUS_PAID;
+
         $invoice->update([
             'paid_kobo' => $confirmedKobo,
             'status' => $status,
             'paid_at' => $paidAt,
         ]);
 
-        return $invoice->fresh();
+        $fresh = $invoice->fresh();
+        if (! $wasPaid && $status === Invoice::STATUS_PAID && $fresh) {
+            InvoicePaidEvent::dispatch($fresh);
+        }
+
+        return $fresh;
     }
 
     /**
@@ -584,13 +596,18 @@ class InvoiceService
                 ? trim((string) $raw['hsn_sac_code'])
                 : $catalogItem?->hsn_sac_code;
 
-            $subtotalKobo += $lineTotal;
-            if ($treatment === Invoice::TAX_ZERO_RATED) {
-                $zeroRatedGrossKobo += $lineTotal;
-            } elseif ($treatment === Invoice::TAX_EXEMPT) {
-                $exemptGrossKobo += $lineTotal;
-            } else {
-                $taxableGrossKobo += $lineTotal;
+            $isOptional = (bool) ($raw['is_optional'] ?? false);
+            $isSelected = $isOptional ? (bool) ($raw['is_selected'] ?? true) : true;
+
+            if ($isSelected) {
+                $subtotalKobo += $lineTotal;
+                if ($treatment === Invoice::TAX_ZERO_RATED) {
+                    $zeroRatedGrossKobo += $lineTotal;
+                } elseif ($treatment === Invoice::TAX_EXEMPT) {
+                    $exemptGrossKobo += $lineTotal;
+                } else {
+                    $taxableGrossKobo += $lineTotal;
+                }
             }
 
             $itemVatRate = $treatment === Invoice::TAX_TAXABLE && isset($raw['vat_rate']) && $raw['vat_rate'] !== ''
@@ -608,6 +625,8 @@ class InvoiceService
                 'line_total_kobo' => $lineTotal,
                 'vat_kobo' => 0,
                 'vat_rate' => $itemVatRate,
+                'is_optional' => $isOptional,
+                'is_selected' => $isSelected,
             ];
         }
 

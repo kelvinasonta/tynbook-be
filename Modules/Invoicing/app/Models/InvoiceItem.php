@@ -22,6 +22,8 @@ class InvoiceItem extends Model
         'line_total_kobo',
         'vat_kobo',
         'vat_rate',
+        'is_optional',
+        'is_selected',
     ];
 
     protected function casts(): array
@@ -33,6 +35,8 @@ class InvoiceItem extends Model
             'line_total_kobo' => 'integer',
             'vat_kobo' => 'integer',
             'vat_rate' => 'float',
+            'is_optional' => 'boolean',
+            'is_selected' => 'boolean',
         ];
     }
 

@@ -4,17 +4,27 @@ namespace Modules\Invoicing\Http\Controllers;
 
 use Modules\Invoicing\Actions\BulkDeleteDraftDocumentsAction;
 use Modules\Invoicing\Actions\CreateInvoiceAction;
-use Modules\Invoicing\Actions\CreateRecurringInvoiceAction;
 use Modules\Invoicing\Actions\EmailInvoiceAction;
 use Modules\Invoicing\Actions\ImportInvoicesAction;
+use Modules\Invoicing\Actions\IssueCreditNoteAction;
+use Modules\Invoicing\Actions\MakeInvoiceRecurringAction;
 use Modules\Invoicing\Actions\RecordWhtCreditNoteAction;
+use Modules\Invoicing\Actions\ScheduleInvoiceAction;
+use Modules\Invoicing\Actions\SyncInvoiceMilestonesAction;
+use Modules\Invoicing\Actions\UpdateDraftPaymentTermsAction;
+use Modules\Invoicing\Http\Requests\IssueCreditNoteRequest;
+use Modules\Invoicing\Http\Requests\SyncMilestonesRequest;
+use Modules\Invoicing\Services\InvoiceMistakeGuardService;
 use Modules\Invoicing\Actions\RegenerateInvoiceLinkAction;
 use Modules\Invoicing\Actions\SendInvoiceAction;
 use Modules\Invoicing\Actions\SendInvoiceWhatsappLinkAction;
 use Modules\Invoicing\Actions\SetInvoiceTemplateAction;
 use Modules\Invoicing\Actions\UpdateInvoiceAction;
+use Modules\Invoicing\Actions\UpdateInvoiceChaserPauseAction;
 use Modules\Invoicing\Actions\UpdateInvoiceDisputeAction;
 use Modules\Invoicing\Actions\VoidInvoiceAction;
+use Modules\Invoicing\Data\DocumentImportData;
+use Modules\Invoicing\Data\ExportInvoicesData;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Invoicing\Http\Requests\ApplyLateFeeRequest;
@@ -23,8 +33,14 @@ use Modules\Invoicing\Http\Requests\CreditApproveInvoiceRequest;
 use Modules\Invoicing\Http\Requests\CreditRejectInvoiceRequest;
 use Modules\Invoicing\Http\Requests\DisputeInvoiceRequest;
 use Modules\Invoicing\Http\Requests\EmailInvoiceRequest;
+use Modules\Invoicing\Http\Requests\ExportInvoicesRequest;
+use Modules\Invoicing\Http\Requests\ImportDocumentFileRequest;
+use Modules\Invoicing\Http\Requests\InspectDocumentImportRequest;
+use Modules\Invoicing\Http\Requests\MakeInvoiceRecurringRequest;
 use Modules\Invoicing\Http\Requests\RecordWhtCreditNoteRequest;
+use Modules\Invoicing\Http\Requests\ScheduleInvoiceRequest;
 use Modules\Invoicing\Http\Requests\SendInvoiceRequest;
+use Modules\Invoicing\Http\Requests\SetChaserPauseRequest;
 use Modules\Invoicing\Http\Requests\SetInvoiceTemplateRequest;
 use Modules\Invoicing\Http\Requests\StoreInvoiceRequest;
 use Modules\Invoicing\Http\Requests\UpdateDraftPaymentTermsRequest;
@@ -276,72 +292,39 @@ class InvoiceController extends Controller
         ]);
     }
 
-    public function setChaserPause(Request $request, Invoice $invoice): JsonResponse
-    {
+    public function setChaserPause(
+        SetChaserPauseRequest $request,
+        Invoice $invoice,
+        UpdateInvoiceChaserPauseAction $action,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($invoice->business_id, $business);
         $this->authorizePermission($request, $business, 'invoices.edit');
 
-        $validated = $request->validate([
-            'chaser_paused' => ['required', 'boolean'],
-        ]);
-
-        $invoice->update(['chaser_paused' => (bool) $validated['chaser_paused']]);
-
         return response()->json([
-            'invoice' => $invoice->fresh([
-                'customer',
-                'template',
-                'items',
-                'payments.receipt',
-                'chaserLogs.rule',
-            ]),
+            'invoice' => $action->execute($invoice, (bool) $request->validated('chaser_paused')),
         ]);
     }
 
-    public function setSchedule(Request $request, Invoice $invoice, AuditLogger $audit): JsonResponse
+    public function setSchedule(ScheduleInvoiceRequest $request, Invoice $invoice, ScheduleInvoiceAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($invoice->business_id, $business);
         $this->authorizeAnyPermission($request, $business, ['invoices.send', 'invoices.edit']);
 
-        if ($invoice->document_type !== Invoice::DOC_INVOICE || $invoice->status !== Invoice::STATUS_DRAFT) {
-            return response()->json([
-                'message' => 'Only draft invoices can be scheduled or rescheduled.',
-            ], 422);
+        try {
+            $updated = $action->execute(
+                $business,
+                $invoice,
+                $request->user(),
+                $request->validated('scheduled_send_at'),
+                $request->ip(),
+            );
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        $validated = $request->validate([
-            'scheduled_send_at' => ['nullable', 'date', 'after:now'],
-        ]);
-
-        $scheduledAt = ! empty($validated['scheduled_send_at'])
-            ? \Carbon\Carbon::parse((string) $validated['scheduled_send_at'])->utc()
-            : null;
-
-        $invoice->update(['scheduled_send_at' => $scheduledAt]);
-
-        $audit->log(
-            $business,
-            $request->user(),
-            $scheduledAt ? 'invoice.scheduled' : 'invoice.schedule_cancelled',
-            $invoice,
-            [
-                'invoice_number' => $invoice->invoice_number,
-                'scheduled_send_at' => $scheduledAt?->toIso8601String(),
-            ],
-            $request->ip()
-        );
-
-        return response()->json([
-            'invoice' => $invoice->fresh([
-                'customer',
-                'template',
-                'items',
-                'payments.receipt',
-                'chaserLogs.rule',
-            ]),
-        ]);
+        return response()->json(['invoice' => $updated]);
     }
 
     public function whtCreditNote(
@@ -365,7 +348,7 @@ class InvoiceController extends Controller
     }
 
     public function export(
-        Request $request,
+        ExportInvoicesRequest $request,
         InvoiceExportService $exportService,
         EntitlementService $entitlements
     ): StreamedResponse|BinaryFileResponse|JsonResponse {
@@ -380,61 +363,37 @@ class InvoiceController extends Controller
             ], 402);
         }
 
-        $validated = $request->validate([
-            'format' => ['nullable', 'in:csv,xlsx'],
-            'status' => ['nullable', 'in:all,draft,sent,partial,paid,overdue,void'],
-            'search' => ['nullable', 'string', 'max:120'],
-            'date_from' => ['nullable', 'date'],
-            'date_to' => ['nullable', 'date'],
-            'sort' => ['nullable', 'in:newest,due_asc,balance_desc,invoice_asc'],
-        ]);
-
-        return $exportService->export($business, $request->user(), $validated, $request->ip());
-    }
-
-    public function inspectImport(Request $request, ImportInvoicesAction $action): JsonResponse
-    {
-        $business = $this->business($request);
-        $this->authorizePermission($request, $business, 'invoices.create');
-
-        $validated = $request->validate([
-            'file' => ['required', 'file', 'extensions:csv,txt,tsv,xlsx', 'max:5120'],
-            'encoding' => ['nullable', 'string', 'in:auto,UTF-8,Windows-1252,ISO-8859-1,UTF-16LE'],
-            'sheet' => ['nullable', 'string', 'max:255'],
-        ]);
-
-        return response()->json(
-            $action->inspect(
-                $request->file('file'),
-                (string) ($validated['encoding'] ?? 'auto'),
-                $validated['sheet'] ?? null,
-            )
+        return $exportService->export(
+            $business,
+            $request->user(),
+            ExportInvoicesData::fromRequest($request)->toArray(),
+            $request->ip(),
         );
     }
 
-    public function import(Request $request, ImportInvoicesAction $action): JsonResponse
+    public function inspectImport(InspectDocumentImportRequest $request, ImportInvoicesAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'invoices.create');
+        $data = DocumentImportData::fromInspectRequest($request);
 
-        $validated = $request->validate([
-            'file' => ['required', 'file', 'extensions:csv,txt,tsv,xlsx', 'max:5120'],
-            'encoding' => ['nullable', 'string', 'in:auto,UTF-8,Windows-1252,ISO-8859-1,UTF-16LE'],
-            'sheet' => ['nullable', 'string', 'max:255'],
-            'field_map' => ['nullable', 'string', 'max:10000'],
-        ]);
+        return response()->json($action->inspect($data->file, $data->encoding, $data->sheet));
+    }
 
-        $rawMap = $validated['field_map'] ?? null;
-        $fieldMap = is_string($rawMap) && $rawMap !== '' ? json_decode($rawMap, true) : null;
+    public function import(ImportDocumentFileRequest $request, ImportInvoicesAction $action): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizePermission($request, $business, 'invoices.create');
+        $data = DocumentImportData::fromImportRequest($request);
 
         $result = $action->execute(
             $business,
             $request->user(),
-            $request->file('file'),
-            $request->ip(),
-            (string) ($validated['encoding'] ?? 'auto'),
-            is_array($fieldMap) ? $fieldMap : null,
-            $validated['sheet'] ?? null,
+            $data->file,
+            $data->ipAddress,
+            $data->encoding,
+            $data->fieldMap,
+            $data->sheet,
         );
 
         if ($result['imported_count'] === 0 && $result['skipped_count'] === 0 && $result['errors'] !== []) {
@@ -685,40 +644,26 @@ class InvoiceController extends Controller
         }
 
         return response()->json([
-            'invoice' => $updated->load(['customer', 'template', 'items', 'payments', 'chaserLogs']),
+            'invoice' => $updated->load(['customer', 'template', 'items', 'milestones', 'creditNotes', 'payments', 'chaserLogs']),
         ]);
     }
 
     public function updateDraftPaymentTerms(
         UpdateDraftPaymentTermsRequest $request,
         Invoice $invoice,
-        PaymentTermsAdjustmentService $terms,
-        AuditLogger $audit
+        UpdateDraftPaymentTermsAction $action
     ): JsonResponse {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($invoice->business_id, $business);
         $this->authorizePermission($request, $business, 'invoices.edit');
 
         try {
-            $terms->guardDraftTermModification($invoice);
+            $updated = $action->execute($business, $invoice, $request->user(), $request->validated(), $request->ip());
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        try {
-            $resolved = $terms->resolveInvoiceTerms($business, $request->validated() + [
-                'issue_date' => $invoice->issue_date?->toDateString(),
-            ]);
-        } catch (InvalidArgumentException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
-
-        $invoice->update($resolved);
-        $audit->log($business, $request->user(), 'invoice.payment_terms_updated', $invoice, $resolved, $request->ip());
-
-        return response()->json([
-            'invoice' => $invoice->fresh(['customer', 'template', 'items', 'payments', 'chaserLogs']),
-        ]);
+        return response()->json(['invoice' => $updated]);
     }
 
     public function updatePaymentTermsSettings(
@@ -740,9 +685,9 @@ class InvoiceController extends Controller
     }
 
     public function makeRecurring(
-        Request $request,
+        MakeInvoiceRecurringRequest $request,
         Invoice $invoice,
-        CreateRecurringInvoiceAction $action,
+        MakeInvoiceRecurringAction $action,
         RecurringInvoiceQueryService $recurringQuery,
     ): JsonResponse {
         $business = $this->business($request);
@@ -753,79 +698,11 @@ class InvoiceController extends Controller
             return $denied;
         }
 
-        abort_if(
-            $invoice->document_type !== Invoice::DOC_INVOICE,
-            422,
-            'Only formal invoices can be converted into recurring schedules.'
-        );
-
-        abort_if(
-            $invoice->status === Invoice::STATUS_VOID,
-            422,
-            'Void invoices cannot be made recurring.'
-        );
-
-        $validated = $request->validate([
-            'title' => ['nullable', 'string', 'max:160'],
-            'frequency' => ['required', 'in:weekly,monthly,quarterly,yearly,custom'],
-            'custom_interval_days' => ['nullable', 'required_if:frequency,custom', 'integer', 'min:1', 'max:365'],
-            'start_date' => ['required', 'date'],
-            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
-            'due_days' => ['nullable', 'integer', 'min:1', 'max:365'],
-            'auto_send_email' => ['nullable', 'boolean'],
-            'send_reminders' => ['nullable', 'boolean'],
-        ]);
-
-        $invoice->loadMissing(['customer', 'items']);
-
-        $items = $invoice->items->map(fn ($item) => [
-            'catalog_item_id' => $item->catalog_item_id,
-            'description' => $item->description,
-            'quantity' => (float) $item->quantity,
-            'unit_price_kobo' => (int) $item->unit_price_kobo,
-            'tax_treatment' => $item->tax_treatment ?? Invoice::TAX_TAXABLE,
-            'hsn_sac_code' => $item->hsn_sac_code,
-            'discount_kobo' => (int) ($item->discount_kobo ?? 0),
-        ])->values()->all();
-
-        abort_if($items === [], 422, 'Invoice must have at least one line item to become recurring.');
-
-        $defaultDueDays = ($invoice->issue_date && $invoice->due_date)
-            ? max(1, (int) $invoice->issue_date->diffInDays($invoice->due_date))
-            : 14;
-
-        $customerLabel = $invoice->customer?->company_name ?: $invoice->customer?->name ?: $invoice->invoice_number;
-        $title = trim((string) ($validated['title'] ?? '')) ?: "{$customerLabel} — Recurring ({$invoice->invoice_number})";
-
-        $schedule = $action->execute($business, $invoice->customer, $request->user(), [
-            'title' => mb_substr($title, 0, 160),
-            'template_id' => $invoice->template_id,
-            'frequency' => $validated['frequency'],
-            'custom_interval_days' => $validated['custom_interval_days'] ?? null,
-            'start_date' => $validated['start_date'],
-            'end_date' => $validated['end_date'] ?? null,
-            'due_days' => $validated['due_days'] ?? $defaultDueDays,
-            'auto_send_email' => $validated['auto_send_email'] ?? true,
-            'send_reminders' => $validated['send_reminders'] ?? true,
-            'vat_rate' => $invoice->vat_rate,
-            'wht_rate' => $invoice->wht_rate,
-            'wht_category' => $invoice->wht_category,
-            'discount_type' => $invoice->discount_type ?? 'none',
-            'discount_value' => $invoice->discount_value ?? 0,
-            'discount_fixed_kobo' => $invoice->discount_kobo ?? 0,
-            'early_discount_enabled' => $invoice->early_discount_enabled ?? false,
-            'early_discount_rate' => $invoice->early_discount_rate ?? 0,
-            'early_discount_days' => $invoice->early_discount_days ?? 0,
-            'late_fee_enabled' => $invoice->late_fee_enabled ?? false,
-            'late_fee_type' => $invoice->late_fee_type ?? 'percent',
-            'late_fee_value' => $invoice->late_fee_value ?? 0,
-            'late_fee_fixed_kobo' => $invoice->late_fee_fixed_kobo ?? 0,
-            'late_fee_grace_days' => $invoice->late_fee_grace_days ?? 0,
-            'late_fee_max_kobo' => $invoice->late_fee_max_kobo,
-            'notes' => $invoice->notes,
-            'payment_instructions' => $invoice->payment_instructions,
-            'items' => $items,
-        ], $request->ip());
+        try {
+            $schedule = $action->execute($business, $invoice, $request->user(), $request->validated(), $request->ip());
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         return response()->json([
             'recurring_invoice' => $schedule,
@@ -856,5 +733,69 @@ class InvoiceController extends Controller
             'message' => $msg,
             ...$result,
         ]);
+    }
+
+    public function syncMilestones(
+        SyncMilestonesRequest $request,
+        Invoice $invoice,
+        SyncInvoiceMilestonesAction $action,
+    ): JsonResponse {
+        $business = $this->business($request);
+        $this->assertBelongsToBusiness($invoice->business_id, $business);
+        $this->authorizePermission($request, $business, 'invoices.edit');
+
+        if (in_array($invoice->status, [Invoice::STATUS_PAID, Invoice::STATUS_VOID], true)) {
+            return response()->json(['message' => 'Cannot edit milestones on a paid or voided invoice.'], 422);
+        }
+
+        try {
+            $milestones = $action->execute($invoice, $request->validated('milestones'));
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'milestones' => $milestones,
+            'invoice' => $invoice->fresh('milestones'),
+        ]);
+    }
+
+    public function issueCreditNote(
+        IssueCreditNoteRequest $request,
+        Invoice $invoice,
+        IssueCreditNoteAction $action,
+    ): JsonResponse {
+        $business = $this->business($request);
+        $this->assertBelongsToBusiness($invoice->business_id, $business);
+        $this->authorizePermission($request, $business, 'invoices.edit');
+
+        try {
+            $creditNote = $action->execute(
+                $business,
+                $invoice,
+                $request->user(),
+                $request->validated(),
+                $request->ip(),
+            );
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'credit_note' => $creditNote,
+            'invoice' => $invoice->fresh(['creditNotes', 'milestones']),
+        ], 201);
+    }
+
+    public function guardCheck(
+        Request $request,
+        Invoice $invoice,
+        InvoiceMistakeGuardService $mistakeGuard,
+    ): JsonResponse {
+        $business = $this->business($request);
+        $this->assertBelongsToBusiness($invoice->business_id, $business);
+        $this->authorizePermission($request, $business, 'invoices.view');
+
+        return response()->json($mistakeGuard->inspect($business, $invoice));
     }
 }

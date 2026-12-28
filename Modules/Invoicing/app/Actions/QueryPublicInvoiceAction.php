@@ -52,6 +52,7 @@ class QueryPublicInvoiceAction
                 'total_kobo',
                 'net_payable_kobo',
                 'paid_kobo',
+                'credit_note_total_kobo',
                 'status',
                 'notes',
                 'payment_instructions',
@@ -60,12 +61,22 @@ class QueryPublicInvoiceAction
                 'einvoice_submitted_at',
                 'sent_at',
                 'paid_at',
+                'approval_status',
+                'converted_invoice_id',
+                'accepted_signature_name',
+                'accepted_signature_title',
+                'accepted_at',
+                'counter_offer_notes',
+                'counter_offer_status',
+                'counter_offer_at',
             ])
             ->with([
-                'business:id,uuid,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,preferred_payment_gateway,paystack_public_key,paystack_secret_key,bachs_secret_key,vat_registered,einvoice_mode,updated_at',
+                'business:id,uuid,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,preferred_payment_gateway,paystack_public_key,paystack_secret_key,bachs_secret_key,flutterwave_public_key,flutterwave_secret_key,vat_registered,einvoice_mode,updated_at',
                 'customer:id,name,company_name,tin,address',
                 'template',
                 'items',
+                'milestones',
+                'creditNotes',
                 'payments' => fn ($q) => $q
                     ->select(['id', 'invoice_id', 'amount_kobo', 'method', 'status', 'reference', 'paid_at'])
                     ->whereIn('status', [Payment::STATUS_CONFIRMED, Payment::STATUS_PENDING])

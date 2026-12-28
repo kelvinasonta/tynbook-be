@@ -18,7 +18,7 @@ class PublicInvoiceCheckoutRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'provider' => ['nullable', 'in:paystack,bachs'],
+            'provider' => ['nullable', 'in:paystack,bachs,flutterwave'],
             'email' => ['nullable', 'email', 'max:255'],
         ];
     }

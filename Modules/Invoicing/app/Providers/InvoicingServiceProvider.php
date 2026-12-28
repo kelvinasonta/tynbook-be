@@ -3,14 +3,31 @@
 namespace Modules\Invoicing\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Invoicing\Actions\CreateInvoiceAction;
+use Modules\Invoicing\Actions\RecordPromiseToPayAction;
 use Modules\Invoicing\Console\Commands\ApplyOverdueLateFeesCommand;
 use Modules\Invoicing\Console\Commands\DispatchScheduledInvoicesCommand;
 use Modules\Invoicing\Console\Commands\RunChasersCommand;
 use Modules\Invoicing\Console\Commands\RunRecurringInvoicesCommand;
+use Modules\Invoicing\Copilot\InvoicingCopilotSkill;
+use Modules\Shared\Contracts\InvoiceCreatorContract;
+use Modules\Shared\Contracts\PromiseToPayContract;
+use Modules\Shared\Copilot\CopilotSkillRegistry;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 class InvoicingServiceProvider extends ModuleServiceProvider
 {
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->bind(InvoiceCreatorContract::class, CreateInvoiceAction::class);
+        $this->app->bind(PromiseToPayContract::class, RecordPromiseToPayAction::class);
+
+        $this->app->afterResolving(CopilotSkillRegistry::class, function (CopilotSkillRegistry $registry): void {
+            $registry->register($this->app->make(InvoicingCopilotSkill::class));
+        });
+    }
     /**
      * The name of the module.
      */

@@ -75,27 +75,29 @@ class RecurringInvoiceQueryService
             ->paginate($perPage)
             ->through(fn (RecurringInvoice $schedule) => $this->recurringService->hydrateComputed($schedule));
 
-        $allForSummary = RecurringInvoice::where('business_id', $business->id)->get();
-        $activeCount = 0;
-        $pausedCount = 0;
-        $completedCount = 0;
-        $cancelledCount = 0;
-        $totalGenerated = 0;
+        $summaryRow = RecurringInvoice::where('business_id', $business->id)
+            ->selectRaw('COALESCE(SUM(generated_count), 0) as total_generated')
+            ->selectRaw('COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as active_count', [RecurringInvoice::STATUS_ACTIVE])
+            ->selectRaw('COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as paused_count', [RecurringInvoice::STATUS_PAUSED])
+            ->selectRaw('COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as completed_count', [RecurringInvoice::STATUS_COMPLETED])
+            ->selectRaw('COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as cancelled_count', [RecurringInvoice::STATUS_CANCELLED])
+            ->first();
+
+        $activeCount = (int) ($summaryRow->active_count ?? 0);
+        $pausedCount = (int) ($summaryRow->paused_count ?? 0);
+        $completedCount = (int) ($summaryRow->completed_count ?? 0);
+        $cancelledCount = (int) ($summaryRow->cancelled_count ?? 0);
+        $totalGenerated = (int) ($summaryRow->total_generated ?? 0);
         $estimatedMrrKobo = 0;
 
-        foreach ($allForSummary as $row) {
-            $totalGenerated += (int) $row->generated_count;
-            if ($row->status === RecurringInvoice::STATUS_ACTIVE) {
-                $activeCount++;
-                $estimatedMrrKobo += $this->recurringService->estimateScheduleTotals($row)['monthly_equivalent_kobo'];
-            } elseif ($row->status === RecurringInvoice::STATUS_PAUSED) {
-                $pausedCount++;
-            } elseif ($row->status === RecurringInvoice::STATUS_COMPLETED) {
-                $completedCount++;
-            } elseif ($row->status === RecurringInvoice::STATUS_CANCELLED) {
-                $cancelledCount++;
-            }
-        }
+        RecurringInvoice::where('business_id', $business->id)
+            ->where('status', RecurringInvoice::STATUS_ACTIVE)
+            ->orderBy('id')
+            ->chunkById(200, function ($chunk) use (&$estimatedMrrKobo): void {
+                foreach ($chunk as $row) {
+                    $estimatedMrrKobo += $this->recurringService->estimateScheduleTotals($row)['monthly_equivalent_kobo'];
+                }
+            });
 
         return [
             'paginator' => $paginator,

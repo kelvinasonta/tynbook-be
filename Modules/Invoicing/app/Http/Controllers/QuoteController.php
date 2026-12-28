@@ -11,9 +11,12 @@ use Modules\Invoicing\Actions\RejectQuoteAction;
 use Modules\Invoicing\Actions\SendQuoteAction;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
+use Modules\Invoicing\Data\DocumentImportData;
 use Modules\Invoicing\Http\Requests\ApproveQuoteRequest;
 use Modules\Invoicing\Http\Requests\BulkDeleteDraftDocumentsRequest;
 use Modules\Invoicing\Http\Requests\ConvertQuoteRequest;
+use Modules\Invoicing\Http\Requests\ImportDocumentFileRequest;
+use Modules\Invoicing\Http\Requests\InspectDocumentImportRequest;
 use Modules\Invoicing\Http\Requests\RejectQuoteRequest;
 use Modules\Invoicing\Http\Requests\StoreQuoteRequest;
 use Modules\Customers\Models\Customer;
@@ -167,49 +170,29 @@ class QuoteController extends Controller
         return response()->json($result, 201);
     }
 
-    public function inspectImport(Request $request, ImportQuotesAction $action): JsonResponse
+    public function inspectImport(InspectDocumentImportRequest $request, ImportQuotesAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'quotes.create');
+        $data = DocumentImportData::fromInspectRequest($request);
 
-        $validated = $request->validate([
-            'file' => ['required', 'file', 'extensions:csv,txt,tsv,xlsx', 'max:5120'],
-            'encoding' => ['nullable', 'string', 'in:auto,UTF-8,Windows-1252,ISO-8859-1,UTF-16LE'],
-            'sheet' => ['nullable', 'string', 'max:255'],
-        ]);
-
-        return response()->json(
-            $action->inspect(
-                $request->file('file'),
-                (string) ($validated['encoding'] ?? 'auto'),
-                $validated['sheet'] ?? null,
-            )
-        );
+        return response()->json($action->inspect($data->file, $data->encoding, $data->sheet));
     }
 
-    public function import(Request $request, ImportQuotesAction $action): JsonResponse
+    public function import(ImportDocumentFileRequest $request, ImportQuotesAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizePermission($request, $business, 'quotes.create');
-
-        $validated = $request->validate([
-            'file' => ['required', 'file', 'extensions:csv,txt,tsv,xlsx', 'max:5120'],
-            'encoding' => ['nullable', 'string', 'in:auto,UTF-8,Windows-1252,ISO-8859-1,UTF-16LE'],
-            'sheet' => ['nullable', 'string', 'max:255'],
-            'field_map' => ['nullable', 'string', 'max:10000'],
-        ]);
-
-        $rawMap = $validated['field_map'] ?? null;
-        $fieldMap = is_string($rawMap) && $rawMap !== '' ? json_decode($rawMap, true) : null;
+        $data = DocumentImportData::fromImportRequest($request);
 
         $result = $action->execute(
             $business,
             $request->user(),
-            $request->file('file'),
-            $request->ip(),
-            (string) ($validated['encoding'] ?? 'auto'),
-            is_array($fieldMap) ? $fieldMap : null,
-            $validated['sheet'] ?? null,
+            $data->file,
+            $data->ipAddress,
+            $data->encoding,
+            $data->fieldMap,
+            $data->sheet,
         );
 
         if ($result['imported_count'] === 0 && $result['skipped_count'] === 0 && $result['errors'] !== []) {

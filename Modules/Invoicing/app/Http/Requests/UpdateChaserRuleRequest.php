@@ -27,6 +27,11 @@ class UpdateChaserRuleRequest extends FormRequest
             'whatsapp_template_name' => ['nullable', 'string', 'max:120'],
             'whatsapp_template_language' => ['nullable', 'string', 'max:20'],
             'is_active' => ['sometimes', 'boolean'],
+            'fallback_enabled' => ['sometimes', 'boolean'],
+            'fallback_after_hours' => ['sometimes', 'integer', 'min:1', 'max:72'],
+            'fallback_channel' => ['sometimes', 'in:sms,email,both'],
+            'bundle_overdue_statements' => ['sometimes', 'boolean'],
+            'use_adaptive_timing' => ['sometimes', 'boolean'],
         ];
     }
 }
