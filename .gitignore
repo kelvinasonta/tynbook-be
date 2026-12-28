@@ -30,3 +30,8 @@ Dockerfile
 .dockerignore
 .editorconfig
 /docker
+
+# Isolated local MCP module (excluded from git push)
+Modules/Mcp/
+tests/Feature/McpModuleTest.php
+mcp-modules/

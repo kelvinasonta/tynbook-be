@@ -28,8 +28,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $trustedProxies = trim((string) env('TRUSTED_PROXIES', '*'));
-        $middleware->trustProxies(at: $trustedProxies === '*' ? '*' : array_map('trim', explode(',', $trustedProxies)));
+        // Actual trusted proxy list is applied in AppServiceProvider::boot() from config('app.trusted_proxies')
+        // so it remains compatible with `php artisan config:cache`.
+        $middleware->trustProxies(at: '*');
 
         $middleware->alias([
             'super_admin' => EnsureSuperAdmin::class,
@@ -54,7 +55,7 @@ return Application::configure(basePath: dirname(__DIR__))
         );
 
         $exceptions->reportable(function (Throwable $e): void {
-            $webhookUrl = trim((string) env('ERROR_ALERT_WEBHOOK_URL', ''));
+            $webhookUrl = trim((string) config('app.error_alert_webhook_url', ''));
             if ($webhookUrl === '' || app()->runningUnitTests()) {
                 return;
             }

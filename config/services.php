@@ -38,12 +38,15 @@ return [
     'whatsapp' => [
         'token' => env('WHATSAPP_CLOUD_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
+        'waba_id' => env('WHATSAPP_WABA_ID'),
         'api_version' => env('WHATSAPP_API_VERSION', 'v20.0'),
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
     ],
 
     'termii' => [
         'api_key' => env('TERMII_API_KEY'),
-        'sender_id' => env('TERMII_SENDER_ID', 'TynBook'),
+        'sender_id' => env('TERMII_SENDER_ID'),
         'base_url' => env('TERMII_BASE_URL', 'https://api.ng.termii.com'),
         'channel' => env('TERMII_CHANNEL', 'generic'),
     ],
@@ -112,6 +115,7 @@ return [
 
     'ai' => [
         'enabled' => (bool) env('AI_INVOICING_ENABLED', false),
+        'assistant_name' => env('AI_ASSISTANT_NAME', 'Judith'),
         'provider' => env('AI_PROVIDER', 'gemini'),
         'timeout' => (int) env('AI_TIMEOUT_SECONDS', 20),
         'gemini' => [
@@ -124,6 +128,51 @@ return [
             'model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
             'base_url' => env('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
         ],
+        'deepseek' => [
+            'api_key' => env('DEEPSEEK_API_KEY'),
+            'model' => env('DEEPSEEK_MODEL', 'deepseek-chat'),
+            'base_url' => env('DEEPSEEK_BASE_URL', 'https://api.deepseek.com/v1'),
+        ],
+        'anthropic' => [
+            'api_key' => env('ANTHROPIC_API_KEY'),
+            'model' => env('ANTHROPIC_MODEL', 'claude-sonnet-4-6'),
+            'base_url' => env('ANTHROPIC_BASE_URL', 'https://api.anthropic.com/v1'),
+        ],
+        'groq' => [
+            'api_key' => env('GROQ_API_KEY'),
+            'model' => env('GROQ_MODEL', 'llama-3.1-8b-instant'),
+            'base_url' => env('GROQ_BASE_URL', 'https://api.groq.com/openai/v1'),
+        ],
+        'openrouter' => [
+            'api_key' => env('OPENROUTER_API_KEY'),
+            'model' => env('OPENROUTER_MODEL', 'meta-llama/llama-3.3-70b-instruct:free'),
+            'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
+        ],
+        'tiers' => [
+            'free' => [
+                'provider' => env('AI_TIER_FREE_PROVIDER'),
+                'model' => env('AI_TIER_FREE_MODEL'),
+                'api_key' => env('AI_TIER_FREE_API_KEY'),
+                'base_url' => env('AI_TIER_FREE_BASE_URL'),
+            ],
+            'low' => [
+                'provider' => env('AI_TIER_LOW_PROVIDER'),
+                'model' => env('AI_TIER_LOW_MODEL'),
+                'api_key' => env('AI_TIER_LOW_API_KEY'),
+                'base_url' => env('AI_TIER_LOW_BASE_URL'),
+            ],
+            'high' => [
+                'provider' => env('AI_TIER_HIGH_PROVIDER'),
+                'model' => env('AI_TIER_HIGH_MODEL'),
+                'api_key' => env('AI_TIER_HIGH_API_KEY'),
+                'base_url' => env('AI_TIER_HIGH_BASE_URL'),
+            ],
+        ],
+    ],
+
+    'seo' => [
+        'spa_index_path' => env('SEO_SPA_INDEX_PATH', ''),
+        'spa_index_url' => env('SEO_SPA_INDEX_URL', ''),
     ],
 
 ];

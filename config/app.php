@@ -56,6 +56,12 @@ return [
 
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
 
+    'public_url' => env('PUBLIC_URL', env('FRONTEND_URL', 'http://localhost:5173')),
+
+    'trusted_proxies' => env('TRUSTED_PROXIES', '*'),
+
+    'error_alert_webhook_url' => env('ERROR_ALERT_WEBHOOK_URL', ''),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

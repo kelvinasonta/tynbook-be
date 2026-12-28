@@ -5,11 +5,14 @@
     "Workspace": true,
     "Subscription": true,
     "Notifications": true,
+    "Assistant": true,
     "Payments": true,
     "Customers": true,
     "Documents": true,
     "Operations": false,
     "Finance": true,
     "Inventory": false,
-    "Crm": false
+    "Crm": false,
+    "Mcp": true,
+    "Blog": true
 }
