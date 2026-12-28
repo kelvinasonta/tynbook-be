@@ -6,7 +6,7 @@ use Modules\Auth\Models\User;
 use Modules\Notifications\Events\BusinessActivityBroadcast;
 use Modules\Notifications\Events\InAppNotificationCreated;
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\InAppNotification;
+use Modules\Notifications\Models\InAppNotification;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Illuminate\Support\Facades\Log;
 use Throwable;

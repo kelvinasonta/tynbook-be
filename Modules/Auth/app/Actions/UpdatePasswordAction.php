@@ -17,13 +17,12 @@ class UpdatePasswordAction
         string $newPassword,
         bool $revokeOtherSessions = true,
         ?int $currentTokenId = null,
-        ?string $currentSessionId = null,
     ): void {
-        DB::transaction(function () use ($user, $newPassword, $revokeOtherSessions, $currentTokenId, $currentSessionId): void {
+        DB::transaction(function () use ($user, $newPassword, $revokeOtherSessions, $currentTokenId): void {
             $user->update(['password' => Hash::make($newPassword)]);
 
             if ($revokeOtherSessions) {
-                $this->revokeSessions->revokeOtherTokens($user, $currentTokenId, $currentSessionId);
+                $this->revokeSessions->revokeOtherTokens($user, $currentTokenId);
             }
         });
     }

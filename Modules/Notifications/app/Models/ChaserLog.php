@@ -35,12 +35,19 @@ class ChaserLog extends Model
         'recipient',
         'message_preview',
         'status',
+        'delivery_status',
         'provider',
         'provider_message_id',
+        'wamid',
+        'fallback_parent_log_id',
+        'is_consolidated_bundle',
+        'bundle_invoice_ids',
         'error_message',
         'metadata',
         'attempts',
         'sent_at',
+        'delivered_at',
+        'read_at',
         'next_retry_at',
     ];
 
@@ -49,7 +56,11 @@ class ChaserLog extends Model
         return [
             'attempts' => 'integer',
             'metadata' => 'array',
+            'is_consolidated_bundle' => 'boolean',
+            'bundle_invoice_ids' => 'array',
             'sent_at' => 'datetime',
+            'delivered_at' => 'datetime',
+            'read_at' => 'datetime',
             'next_retry_at' => 'datetime',
         ];
     }

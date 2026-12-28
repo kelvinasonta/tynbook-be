@@ -48,9 +48,8 @@ class SessionController extends Controller
         $user = $request->user();
         $currentToken = $user->currentAccessToken();
         $currentTokenId = $currentToken instanceof PersonalAccessToken ? $currentToken->id : null;
-        $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
 
-        $revoked = $this->revokeSessions->revokeOtherTokens($user, $currentTokenId, $currentSessionId);
+        $revoked = $this->revokeSessions->revokeOtherTokens($user, $currentTokenId);
 
         return response()->json([
             'message' => 'All other sessions have been signed out.',

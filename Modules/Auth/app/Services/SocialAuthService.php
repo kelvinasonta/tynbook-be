@@ -2,19 +2,22 @@
 
 namespace Modules\Auth\Services;
 
-use Modules\Auth\Actions\FindOrCreateSocialUserAction;
-use Modules\Workspace\Models\Business;
-use Modules\Auth\Models\User;
-use Modules\Shared\Services\CacheService;
-use Modules\Shared\Services\PermissionCatalog;
-use Modules\Workspace\Services\RoleService;
-use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Socialite\Facades\Socialite;
+use Modules\Auth\Actions\FindOrCreateSocialUserAction;
+use Modules\Auth\Actions\FindUserAction;
+use Modules\Auth\Actions\RevokeUserSessionsAction;
+use Modules\Auth\Models\User;
+use Modules\Shared\Data\RequestContextData;
+use Modules\Shared\Services\CacheService;
+use Modules\Shared\Services\PermissionCatalog;
+use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
+use Modules\Workspace\Models\Business;
+use Modules\Workspace\Services\RoleService;
 use Throwable;
 
 class SocialAuthService
@@ -26,6 +29,9 @@ class SocialAuthService
         private readonly TenantDatabaseManager $tenancy,
         private readonly RoleService $roleService,
         private readonly CacheService $cache,
+        private readonly AuthService $authService,
+        private readonly RevokeUserSessionsAction $revokeSessions,
+        private readonly FindUserAction $findUser,
     ) {}
 
     /**
@@ -171,11 +177,10 @@ class SocialAuthService
             }
         }
 
-        $plainTextToken = $user->createToken('spa-token')->plainTextToken;
         $exchangeCode = Str::random(48);
 
         $this->cache->put("oauth_exchange:{$exchangeCode}", [
-            'token' => $plainTextToken,
+            'user_id' => $user->id,
             'is_new_user' => $isNewUser,
         ], now()->addMinutes(2));
 
@@ -191,18 +196,26 @@ class SocialAuthService
     /**
      * @return array<string, mixed>|JsonResponse
      */
-    public function exchange(string $code): array|JsonResponse
-    {
+    public function exchange(
+        string $code,
+        RequestContextData $context = new RequestContextData(),
+    ): array|JsonResponse {
         $payload = $this->cache->pull('oauth_exchange:' . $code);
-        if (! is_array($payload) || empty($payload['token'])) {
+        if (! is_array($payload) || (empty($payload['user_id']) && empty($payload['token']))) {
             return response()->json([
                 'message' => 'Your social sign-in session expired or was already used. Please try again.',
             ], 422);
         }
 
-        $plainTextToken = (string) $payload['token'];
-        $accessToken = PersonalAccessToken::findToken($plainTextToken);
-        $user = $accessToken?->tokenable;
+        $accessToken = null;
+        $plainTextToken = null;
+        if (! empty($payload['token'])) {
+            $plainTextToken = (string) $payload['token'];
+            $accessToken = PersonalAccessToken::findToken($plainTextToken);
+            $user = $accessToken?->tokenable;
+        } else {
+            $user = $this->findUser->byId((int) $payload['user_id']);
+        }
 
         if (! $user instanceof User) {
             return response()->json([
@@ -211,16 +224,19 @@ class SocialAuthService
         }
 
         if ($user->is_suspended) {
-            app(\Modules\Auth\Actions\RevokeUserSessionsAction::class)->revokeTokenById($user, $accessToken->id);
+            if ($accessToken instanceof PersonalAccessToken) {
+                $this->revokeSessions->revokeTokenById($user, $accessToken->id);
+            }
 
             return response()->json(['message' => 'Your platform account has been suspended.'], 403);
         }
 
+        $issuedToken = $plainTextToken ?? $this->authService->issueToken($user, $context);
         $active = $user->activeBusiness();
         $isNewUser = (bool) ($payload['is_new_user'] ?? false);
 
         return [
-            'token' => $plainTextToken,
+            'token' => $issuedToken,
             'user' => $user->fresh(),
             'business' => $active,
             'role' => $active ? $user->roleInBusiness($active) : null,

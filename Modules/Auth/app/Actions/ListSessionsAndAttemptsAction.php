@@ -103,7 +103,7 @@ class ListSessionsAndAttemptsAction
     {
         $trimmed = trim($rawName);
         if ($trimmed === '') {
-            return ['Web Browser Session', null];
+            return ['API Session', null];
         }
 
         if (! str_contains($trimmed, ' | ')) {
@@ -115,7 +115,7 @@ class ListSessionsAndAttemptsAction
         $ua = $parts[2] ?? '';
 
         return [
-            $ua !== '' ? LoginAttemptAction::formatDeviceLabel($ua) : 'Web Browser Session',
+            $ua !== '' ? LoginAttemptAction::formatDeviceLabel($ua) : 'API Session',
             $ip,
         ];
     }

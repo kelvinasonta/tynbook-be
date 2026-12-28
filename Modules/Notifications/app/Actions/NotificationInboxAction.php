@@ -2,7 +2,7 @@
 
 namespace Modules\Notifications\Actions;
 
-use Modules\Shared\Models\Tenant\InAppNotification;
+use Modules\Notifications\Models\InAppNotification;
 use Modules\Workspace\Models\Business;
 
 class NotificationInboxAction

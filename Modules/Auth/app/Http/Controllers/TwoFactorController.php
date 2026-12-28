@@ -4,21 +4,23 @@ namespace Modules\Auth\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Modules\Auth\Actions\FindUserAction;
+use Modules\Auth\Data\CurrentPasswordData;
+use Modules\Auth\Data\TwoFactorChallengeData;
+use Modules\Auth\Http\Requests\ConfirmTwoFactorRequest;
+use Modules\Auth\Http\Requests\CurrentPasswordRequest;
+use Modules\Auth\Http\Requests\TwoFactorChallengeRequest;
 use Modules\Auth\Http\Resources\UserResource;
 use Modules\Auth\Models\User;
 use Modules\Auth\Services\AuthService;
 use Modules\Auth\Services\TwoFactorService;
-use Modules\Shared\Data\RequestContextData;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use Modules\Shared\Services\CacheService;
 use Modules\Shared\Services\FeatureFlagService;
 use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Services\RoleService;
+use Illuminate\Support\Str;
 
 class TwoFactorController extends Controller
 {
@@ -31,22 +33,17 @@ class TwoFactorController extends Controller
         private readonly FindUserAction $findUser,
     ) {}
 
-    public function setup(Request $request): JsonResponse
+    public function setup(CurrentPasswordRequest $request): JsonResponse
     {
-        $user = $request->user();
-        $this->assertCurrentPasswordIfPresent($request, $user);
-
-        return response()->json($this->twoFactor->provision($user));
+        return response()->json(
+            $this->twoFactor->setupForUser($request->user(), CurrentPasswordData::fromRequest($request))
+        );
     }
 
-    public function confirm(Request $request): JsonResponse
+    public function confirm(ConfirmTwoFactorRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'code' => ['required', 'string', 'digits:6'],
-        ]);
-
         $user = $request->user();
-        $this->twoFactor->confirm($user, (string) $data['code'], $request->ip());
+        $this->twoFactor->confirm($user, (string) $request->validated('code'), $request->ip());
 
         return response()->json([
             'message' => 'Two-factor authentication enabled.',
@@ -54,25 +51,24 @@ class TwoFactorController extends Controller
         ]);
     }
 
-    public function regenerateRecoveryCodes(Request $request): JsonResponse
+    public function regenerateRecoveryCodes(CurrentPasswordRequest $request): JsonResponse
     {
-        $user = $request->user();
-        if (! $user->hasTwoFactorEnabled()) {
-            return response()->json(['message' => 'Two-factor authentication is not enabled.'], 422);
+        try {
+            $codes = $this->twoFactor->regenerateRecoveryCodesForUser(
+                $request->user(),
+                CurrentPasswordData::fromRequest($request),
+            );
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        $this->assertCurrentPasswordIfPresent($request, $user);
-
-        return response()->json([
-            'recovery_codes' => $this->twoFactor->regenerateRecoveryCodes($user, $request->ip()),
-        ]);
+        return response()->json(['recovery_codes' => $codes]);
     }
 
-    public function disable(Request $request): JsonResponse
+    public function disable(CurrentPasswordRequest $request): JsonResponse
     {
         $user = $request->user();
-        $this->assertCurrentPasswordIfPresent($request, $user);
-        $this->twoFactor->disable($user, $request->ip());
+        $this->twoFactor->disableForUser($user, CurrentPasswordData::fromRequest($request));
 
         return response()->json([
             'message' => 'Two-factor authentication disabled.',
@@ -81,38 +77,17 @@ class TwoFactorController extends Controller
     }
 
     public function challenge(
-        Request $request,
+        TwoFactorChallengeRequest $request,
         RoleService $roleService,
         FeatureFlagService $featureFlags,
     ): JsonResponse {
-        $data = $request->validate([
-            'two_factor_token' => ['required', 'string', 'min:16', 'max:128'],
-            'code' => ['required', 'string', 'min:6', 'max:16'],
-        ]);
+        $data = TwoFactorChallengeData::fromRequest($request);
+        $user = $this->twoFactor->verifyChallengeToken($data, $this->cache, $this->findUser);
 
-        $cacheKey = 'two_factor_challenge:' . hash('sha256', (string) $data['two_factor_token']);
-        $payload = $this->cache->get($cacheKey);
-        $userId = is_array($payload) ? ($payload['user_id'] ?? null) : null;
-        $user = $userId ? $this->findUser->byId((int) $userId) : null;
-
-        if (! $user || ! $user->hasTwoFactorEnabled()) {
-            throw ValidationException::withMessages([
-                'two_factor_token' => ['Two-factor challenge has expired. Please sign in again.'],
-            ]);
-        }
-
-        if (! $this->twoFactor->verifyChallenge($user, (string) $data['code'], $request->ip())) {
-            throw ValidationException::withMessages([
-                'code' => ['Invalid two-factor or recovery code.'],
-            ]);
-        }
-
-        $this->cache->forget($cacheKey);
-        $context = RequestContextData::fromRequest($request);
         $active = $user->activeBusiness();
 
         return response()->json([
-            'token' => $this->authService->issueToken($user, $context),
+            'token' => $this->authService->issueToken($user, $data->context),
             'user' => new UserResource($user),
             'business' => $active ? new BusinessResource($active) : null,
             'role' => $active ? $user->roleInBusiness($active) : null,
@@ -122,28 +97,11 @@ class TwoFactorController extends Controller
         ]);
     }
 
-    private function assertCurrentPasswordIfPresent(Request $request, User $user): void
-    {
-        if (! $user->password) {
-            return;
-        }
-
-        $data = $request->validate([
-            'current_password' => ['required', 'string'],
-        ]);
-
-        if (! Hash::check((string) $data['current_password'], (string) $user->password)) {
-            throw ValidationException::withMessages([
-                'current_password' => ['Current password is incorrect.'],
-            ]);
-        }
-    }
-
     public static function issueChallengeToken(User $user, CacheService $cache): string
     {
         $plain = Str::random(48);
         $cache->put(
-            'two_factor_challenge:' . hash('sha256', $plain),
+            'two_factor_challenge:'.hash('sha256', $plain),
             ['user_id' => $user->id],
             600,
         );

@@ -6,10 +6,14 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Modules\Notifications\Actions\EmailTemplateQueryAction;
+use Modules\Notifications\Data\PreviewEmailTemplateData;
+use Modules\Notifications\Data\SendTestEmailData;
+use Modules\Notifications\Data\UpsertEmailTemplateData;
 use Modules\Notifications\Mail\DatabaseTemplateMail;
 use Modules\Notifications\Mail\QueuedTemplatedMail;
 use Modules\Notifications\Models\EmailLog;
 use Modules\Notifications\Models\EmailTemplate;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use Throwable;
 
@@ -153,7 +157,7 @@ class EmailTemplateService
                 'slug' => 'team_invitation',
                 'name' => 'Team Member Invitation',
                 'category' => 'system',
-                'subject' => 'You are invited to join {{business_name}} on TynBook',
+                'subject' => 'You are invited to join {{business_name}} on {{site_name}}',
                 'body_html' => '<p>Hello {{invitee_name}},</p><p><strong>{{inviter_name}}</strong> has invited you to join <strong>{{business_name}}</strong> as <strong>{{role_name}}</strong>.</p><p style="margin-top:20px;"><a href="{{accept_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Accept Invitation</a></p><p style="font-size:12px;color:#667085;">This invitation expires on {{expires_at}}.</p>',
                 'variables' => ['invitee_name', 'inviter_name', 'business_name', 'role_name', 'accept_url', 'expires_at'],
             ],
@@ -161,7 +165,7 @@ class EmailTemplateService
                 'slug' => 'email_verification',
                 'name' => 'Email Verification',
                 'category' => 'system',
-                'subject' => 'Verify your TynBook email address',
+                'subject' => 'Verify your {{site_name}} email address',
                 'body_html' => '<p>Hello {{user_name}},</p><p>Use verification code <strong style="font-size:18px;letter-spacing:2px;">{{code}}</strong> or click the button below to verify your email address.</p><p style="margin-top:20px;"><a href="{{verify_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Verify Email</a></p>',
                 'variables' => ['user_name', 'code', 'verify_url'],
             ],
@@ -169,7 +173,7 @@ class EmailTemplateService
                 'slug' => 'password_reset',
                 'name' => 'Password Reset',
                 'category' => 'system',
-                'subject' => 'Reset your TynBook password',
+                'subject' => 'Reset your {{site_name}} password',
                 'body_html' => '<p>Hello {{user_name}},</p><p>We received a request to reset your password. Click below to choose a new password:</p><p style="margin-top:20px;"><a href="{{reset_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Reset Password</a></p><p style="font-size:12px;color:#667085;">If you did not request this, you can safely ignore this email.</p>',
                 'variables' => ['user_name', 'reset_url'],
             ],
@@ -177,40 +181,40 @@ class EmailTemplateService
                 'slug' => 'password_changed',
                 'name' => 'Password Changed Confirmation',
                 'category' => 'system',
-                'subject' => 'Your TynBook password was changed',
-                'body_html' => '<p>Hello {{user_name}},</p><p>This is a confirmation that the password for your TynBook account was changed on <strong>{{changed_at}}</strong> (IP: <code>{{ip_address}}</code>).</p><p>If you made this change, no further action is needed.</p><p style="margin-top:16px;font-size:13px;color:#B42318;"><strong>Didn&apos;t make this change?</strong> Reset your password immediately to secure your account:</p><p style="margin-top:14px;"><a href="{{reset_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Secure My Account</a></p>',
+                'subject' => 'Your {{site_name}} password was changed',
+                'body_html' => '<p>Hello {{user_name}},</p><p>This is a confirmation that the password for your {{site_name}} account was changed on <strong>{{changed_at}}</strong> (IP: <code>{{ip_address}}</code>).</p><p>If you made this change, no further action is needed.</p><p style="margin-top:16px;font-size:13px;color:#B42318;"><strong>Didn&apos;t make this change?</strong> Reset your password immediately to secure your account:</p><p style="margin-top:14px;"><a href="{{reset_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Secure My Account</a></p>',
                 'variables' => ['user_name', 'changed_at', 'ip_address', 'reset_url'],
             ],
             [
                 'slug' => 'new_device_login',
                 'name' => 'New Device Sign-In Alert',
                 'category' => 'system',
-                'subject' => 'New sign-in detected on your TynBook account',
+                'subject' => 'New sign-in detected on your {{site_name}} account',
                 'body_html' => '<p>Hello {{user_name}},</p><p>We noticed a sign-in to your account from a new device or IP address:</p><div style="margin:14px 0;padding:12px 14px;background:#F9FAFB;border:1px solid #EAECF0;border-radius:8px;font-size:13px;"><div><strong>Device:</strong> {{device_label}}</div><div><strong>IP Address:</strong> {{ip_address}}</div><div><strong>Time:</strong> {{logged_in_at}}</div></div><p>If this was you, no action is needed. If you do not recognize this sign-in, reset your password immediately:</p><p style="margin-top:14px;"><a href="{{security_url}}" style="display:inline-block;background:#B42318;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Secure My Account</a></p>',
                 'variables' => ['user_name', 'device_label', 'ip_address', 'logged_in_at', 'security_url'],
             ],
             [
                 'slug' => 'welcome_user',
-                'name' => 'Welcome to TynBook',
+                'name' => 'Welcome to {{site_name}}',
                 'category' => 'system',
-                'subject' => 'Welcome to TynBook, {{user_name}}!',
-                'body_html' => '<p>Hello {{user_name}},</p><p>Your email address is verified and your TynBook account is ready.</p><p>You can now create or manage your workspace, issue compliant invoices, and track payments in real time.</p><p style="margin-top:20px;"><a href="{{dashboard_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Open Dashboard</a></p>',
+                'subject' => 'Welcome to {{site_name}}, {{user_name}}!',
+                'body_html' => '<p>Hello {{user_name}},</p><p>Your email address is verified and your {{site_name}} account is ready.</p><p>You can now create or manage your workspace, issue compliant invoices, and track payments in real time.</p><p style="margin-top:20px;"><a href="{{dashboard_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Open Dashboard</a></p>',
                 'variables' => ['user_name', 'dashboard_url'],
             ],
             [
                 'slug' => 'two_factor_changed',
                 'name' => 'Two-Factor Authentication Updated',
                 'category' => 'system',
-                'subject' => 'Two-factor authentication {{status_label}} on your TynBook account',
-                'body_html' => '<p>Hello {{user_name}},</p><p>Two-factor authentication (2FA) was <strong>{{status_label}}</strong> on your TynBook account on <strong>{{changed_at}}</strong> (IP: <code>{{ip_address}}</code>).</p><p>If you did not authorize this change, secure your account immediately:</p><p style="margin-top:14px;"><a href="{{security_url}}" style="display:inline-block;background:#B42318;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Secure My Account</a></p>',
+                'subject' => 'Two-factor authentication {{status_label}} on your {{site_name}} account',
+                'body_html' => '<p>Hello {{user_name}},</p><p>Two-factor authentication (2FA) was <strong>{{status_label}}</strong> on your {{site_name}} account on <strong>{{changed_at}}</strong> (IP: <code>{{ip_address}}</code>).</p><p>If you did not authorize this change, secure your account immediately:</p><p style="margin-top:14px;"><a href="{{security_url}}" style="display:inline-block;background:#B42318;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Secure My Account</a></p>',
                 'variables' => ['user_name', 'status_label', 'changed_at', 'ip_address', 'security_url'],
             ],
             [
                 'slug' => 'account_status_changed',
                 'name' => 'Account Status Update',
                 'category' => 'system',
-                'subject' => 'Your TynBook account has been {{status_label}}',
-                'body_html' => '<p>Hello {{user_name}},</p><p>Your TynBook account status was updated to <strong>{{status_label}}</strong>.</p><p>{{reason}}</p><p>If you believe this is a mistake, please contact support at <a href="mailto:{{support_email}}">{{support_email}}</a>.</p>',
+                'subject' => 'Your {{site_name}} account has been {{status_label}}',
+                'body_html' => '<p>Hello {{user_name}},</p><p>Your {{site_name}} account status was updated to <strong>{{status_label}}</strong>.</p><p>{{reason}}</p><p>If you believe this is a mistake, please contact support at <a href="mailto:{{support_email}}">{{support_email}}</a>.</p>',
                 'variables' => ['user_name', 'status_label', 'reason', 'support_email'],
             ],
             [
@@ -225,7 +229,7 @@ class EmailTemplateService
                 'slug' => 'team_invitation_accepted',
                 'name' => 'Team Invitation Accepted',
                 'category' => 'system',
-                'subject' => '{{member_name}} joined {{business_name}} on TynBook',
+                'subject' => '{{member_name}} joined {{business_name}} on {{site_name}}',
                 'body_html' => '<p>Hello {{owner_name}},</p><p><strong>{{member_name}}</strong> ({{member_email}}) accepted your invitation and joined <strong>{{business_name}}</strong> as <strong>{{role_name}}</strong>.</p><p style="margin-top:20px;"><a href="{{team_url}}" style="display:inline-block;background:#0B5D38;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Manage Team</a></p>',
                 'variables' => ['owner_name', 'member_name', 'member_email', 'business_name', 'role_name', 'team_url'],
             ],
@@ -433,9 +437,15 @@ class EmailTemplateService
     public function render(string $slug, array $variables, ?int $businessId = null, array $rawKeys = []): array
     {
         $template = $this->resolve($slug, $businessId);
+        $brand = PlatformBrand::get();
+        $mergedVariables = array_merge([
+            'site_name' => $brand['site_name'],
+            'support_email' => $brand['support_email'],
+            'security_email' => $brand['security_email'],
+        ], $variables);
 
-        $subject = $this->interpolate($template->subject, $variables, raw: true);
-        $bodyHtml = $this->interpolate($template->body_html, $variables, raw: false, rawKeys: $rawKeys);
+        $subject = $this->interpolate($template->subject, $mergedVariables, raw: true);
+        $bodyHtml = $this->interpolate($template->body_html, $mergedVariables, raw: false, rawKeys: $rawKeys);
 
         return [
             'subject' => $subject,
@@ -458,7 +468,7 @@ class EmailTemplateService
         array $attachments = [],
     ): EmailLog {
         $rendered = $this->render($slug, $variables, $businessId);
-        $brandName = (string) ($variables['business_name'] ?? config('app.name', 'TynBook'));
+        $brandName = (string) ($variables['business_name'] ?? PlatformBrand::name());
 
         $log = EmailLog::create([
             'business_id' => $businessId,
@@ -515,7 +525,7 @@ class EmailTemplateService
         array $rawKeys = [],
     ): EmailLog {
         $rendered = $this->render($slug, $variables, $businessId, $rawKeys);
-        $brandName = (string) ($variables['business_name'] ?? config('app.name', 'TynBook'));
+        $brandName = (string) ($variables['business_name'] ?? PlatformBrand::name());
 
         $log = EmailLog::create([
             'business_id' => $businessId,
@@ -565,12 +575,17 @@ class EmailTemplateService
         ?int $userId = null,
         ?string $recipientName = null,
     ): EmailLog {
-        $subject = $this->interpolate($subjectTemplate, $variables, raw: true);
-        $interpolatedBody = $this->interpolate($messageBody, $variables, raw: true);
+        $brand = PlatformBrand::get();
+        $mergedVariables = array_merge([
+            'site_name' => $brand['site_name'],
+            'support_email' => $brand['support_email'],
+        ], $variables);
+        $subject = $this->interpolate($subjectTemplate, $mergedVariables, raw: true);
+        $interpolatedBody = $this->interpolate($messageBody, $mergedVariables, raw: true);
         $renderedBodyHtml = '<div style="font-size:14px;line-height:1.6;color:#1b212d;">'
             .nl2br(e($interpolatedBody), false)
             .'</div>';
-        $brandName = (string) ($variables['business_name'] ?? config('app.name', 'TynBook'));
+        $brandName = (string) ($mergedVariables['business_name'] ?? $brand['site_name']);
 
         $log = EmailLog::create([
             'business_id' => $businessId,
@@ -641,5 +656,173 @@ class EmailTemplateService
     public function queries(): EmailTemplateQueryAction
     {
         return $this->queryAction();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function upsertForWorkspace(int $businessId, int $actorId, string $slug, UpsertEmailTemplateData $data): array
+    {
+        $this->ensureDefaultsSeeded();
+        $default = $this->queryAction()->findDefaultBySlug($slug);
+
+        $template = $this->queryAction()->upsertForBusiness(
+            businessId: $businessId,
+            actorId: $actorId,
+            slug: $slug,
+            default: $default,
+            name: $data->name,
+            subject: $data->subject,
+            sanitizedBodyHtml: $this->sanitizeHtml($data->bodyHtml),
+            isActive: $data->isActive,
+        );
+
+        return $this->formatTemplateResource($template, true);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function resetForWorkspace(int $businessId, string $slug): array
+    {
+        $this->queryAction()->deleteOverride($businessId, $slug);
+
+        return $this->formatTemplateResource($this->resolve($slug), false);
+    }
+
+    /**
+     * @return array{subject: string, body_html: string}
+     */
+    public function previewForWorkspace(int $businessId, string $businessName, string $actorName, string $slug, PreviewEmailTemplateData $data): array
+    {
+        $vars = $this->sampleVariables($businessName, $actorName);
+
+        if ($data->subject !== null && $data->bodyHtml !== null) {
+            return [
+                'subject' => $this->interpolate($data->subject, $vars, raw: true),
+                'body_html' => $this->sanitizeHtml($this->interpolate($data->bodyHtml, $vars)),
+            ];
+        }
+
+        $rendered = $this->render($slug, $vars, $businessId);
+
+        return [
+            'subject' => $rendered['subject'],
+            'body_html' => $this->sanitizeHtml($rendered['body_html']),
+        ];
+    }
+
+    public function sendTestForWorkspace(
+        int $businessId,
+        string $businessName,
+        int $actorId,
+        string $actorName,
+        string $actorEmail,
+        string $slug,
+        SendTestEmailData $data,
+    ): EmailLog {
+        return $this->send(
+            toEmail: $data->recipientEmail ?? $actorEmail,
+            slug: $slug,
+            variables: $this->sampleVariables($businessName, $actorName),
+            businessId: $businessId,
+            userId: $actorId,
+            recipientName: $actorName,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatTemplateResource(EmailTemplate $template, bool $isCustomized): array
+    {
+        return [
+            'slug' => $template->slug,
+            'name' => $template->name,
+            'category' => $template->category,
+            'subject' => $template->subject,
+            'body_html' => $template->body_html,
+            'variables' => $template->variables ?? [],
+            'is_active' => $template->is_active,
+            'is_customized' => $isCustomized,
+            'updated_at' => $template->updated_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function sampleVariables(string $businessName, string $userName): array
+    {
+        $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost'), '/');
+        $brand = PlatformBrand::get();
+
+        return [
+            'site_name' => $brand['site_name'],
+            'support_email' => $brand['support_email'],
+            'customer_name' => 'Ada Okafor',
+            'business_name' => $businessName,
+            'invoice_number' => 'INV-2026-0042',
+            'quote_number' => 'QT-2026-0014',
+            'credit_note_number' => 'CN-2026-0003',
+            'receipt_number' => 'RCP-2026-0018',
+            'amount' => '₦150,000.00',
+            'amount_paid' => '₦75,000.00',
+            'balance_due' => '₦75,000.00',
+            'due_date' => now()->addDays(14)->format('d M Y'),
+            'valid_until' => now()->addDays(14)->format('d M Y'),
+            'days_overdue' => 5,
+            'reference' => 'TRF-2026-88412',
+            'reason' => 'Overpayment adjustment / return',
+            'payment_link' => "{$frontendBase}/i/sample-token",
+            'quote_link' => "{$frontendBase}/i/sample-quote",
+            'receipt_link' => "{$frontendBase}/r/sample-token",
+            'statement_link' => "{$frontendBase}/s/sample-token",
+            'statement_period' => now()->format('F Y'),
+            'total_billed' => '₦450,000.00',
+            'total_paid' => '₦300,000.00',
+            'billing_cycle' => 'Monthly',
+            'plan_name' => 'Growth',
+            'renewal_date' => now()->addMonth()->format('d M Y'),
+            'custom_message' => 'Thank you for your continued partnership.',
+            'offer_headline' => '20% Off Annual Retainers',
+            'offer_body' => 'Lock in your annual plan before month-end to enjoy 20% off.',
+            'promo_code' => 'SAVE20',
+            'expiry_date' => now()->addDays(10)->format('d M Y'),
+            'cta_url' => $frontendBase,
+            'cta_label' => 'Claim Offer',
+            'approver_name' => $userName,
+            'requester_name' => 'Tunde Adeyemi',
+            'decider_name' => $userName,
+            'decision' => 'approved',
+            'decision_note' => 'Approved for immediate processing.',
+            'subject_title' => 'Invoice INV-2026-0042',
+            'approval_url' => "{$frontendBase}/approvals",
+            'invitee_name' => 'Chidi Nwosu',
+            'inviter_name' => $userName,
+            'owner_name' => $userName,
+            'member_name' => 'Chidi Nwosu',
+            'member_email' => 'chidi@acme.ng',
+            'actor_name' => $userName,
+            'change_summary' => 'Role updated to Accountant',
+            'workspace_url' => "{$frontendBase}/dashboard",
+            'team_url' => "{$frontendBase}/team",
+            'role_name' => 'Accountant',
+            'accept_url' => "{$frontendBase}/accept-invitation/sample",
+            'expires_at' => now()->addDays(7)->format('d M Y'),
+            'recipient_name' => $userName,
+            'payments_url' => "{$frontendBase}/payments",
+            'quote_url' => "{$frontendBase}/quotes",
+            'expense_title' => 'EXP-2026-0012 (Office Internet)',
+            'finance_url' => "{$frontendBase}/expenses",
+            'note' => 'No additional notes.',
+            'rule_name' => 'High Value Invoice Alert',
+            'event_key' => 'invoice.sent',
+            'message' => 'An invoice above ₦500,000 was sent.',
+            'user_name' => $userName,
+            'code' => '482910',
+            'verify_url' => "{$frontendBase}/verify",
+            'reset_url' => "{$frontendBase}/reset",
+        ];
     }
 }

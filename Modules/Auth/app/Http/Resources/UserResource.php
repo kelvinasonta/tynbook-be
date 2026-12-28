@@ -22,6 +22,8 @@ class UserResource extends JsonResource
             'last_name' => $this->last_name,
             'email' => $this->email,
             'email_verified_at' => $this->email_verified_at,
+            'whatsapp_phone' => $this->whatsapp_phone,
+            'whatsapp_verified_at' => $this->whatsapp_verified_at,
             'avatar_url' => $this->avatar_url,
             'timezone' => $this->timezone,
             'oauth_provider' => $this->oauth_provider,

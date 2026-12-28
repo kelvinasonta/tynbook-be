@@ -2,15 +2,18 @@
 
 namespace Modules\Notifications\Services;
 
-use Modules\Notifications\Models\ChaserLog;
-use Modules\Invoicing\Models\Invoice;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
-use RuntimeException;
+use Modules\Invoicing\Models\Invoice;
+use Modules\Notifications\Models\ChaserLog;
+use Modules\Shared\Support\PhoneNormalizer;
 
 class WhatsAppCloudAdapter implements NotificationChannel
 {
+    public function __construct(
+        private readonly ?WhatsAppCredentialResolver $credentials = null,
+        private readonly ?MetaCloudApiClient $meta = null,
+    ) {}
+
     /**
      * @param  array<string, mixed>  $options
      */
@@ -19,28 +22,13 @@ class WhatsAppCloudAdapter implements NotificationChannel
         $invoice->loadMissing(['customer', 'business']);
         $business = $invoice->business;
 
-        $businessToken = trim((string) ($business?->whatsapp_token ?? ''));
-        $businessPhoneId = trim((string) ($business?->whatsapp_phone_number_id ?? ''));
+        $resolver = $this->credentials ?? app(WhatsAppCredentialResolver::class);
+        $client = $this->meta ?? app(MetaCloudApiClient::class);
+        $resolved = $resolver->resolveWhatsApp($business);
 
-        if ($businessToken !== '') {
-            $token = $businessToken;
-            $phoneNumberId = $businessPhoneId !== '' ? $businessPhoneId : trim((string) config('services.whatsapp.phone_number_id'));
-        } elseif ($businessPhoneId === '') {
-            $token = trim((string) config('services.whatsapp.token'));
-            $phoneNumberId = trim((string) config('services.whatsapp.phone_number_id'));
-        } else {
-            // Prevent using platform credentials against an arbitrary tenant phone_number_id
-            $token = '';
-            $phoneNumberId = $businessPhoneId;
-        }
-
-        $rawVersion = trim((string) ($business?->whatsapp_api_version ?: config('services.whatsapp.api_version', 'v20.0')));
-        $version = preg_match('/^v\d+\.\d+$/', $rawVersion) ? $rawVersion : 'v20.0';
-        if ($phoneNumberId !== '' && ! preg_match('/^\d+$/', $phoneNumberId)) {
-            $phoneNumberId = '';
-        }
-
-        $to = $invoice->customer?->whatsappDigits() ?: $this->normalizeDigits($recipient);
+        $token = $resolved['token'];
+        $phoneNumberId = $resolved['phone_number_id'];
+        $to = $invoice->customer?->whatsappDigits() ?: PhoneNormalizer::toWhatsAppDigits($recipient);
 
         if ($token === '' || $phoneNumberId === '') {
             Log::info('TynBook WhatsApp Cloud credentials missing; reminder logged only.', [
@@ -65,88 +53,82 @@ class WhatsAppCloudAdapter implements NotificationChannel
             );
         }
 
-        $payload = [
-            'messaging_product' => 'whatsapp',
-            'recipient_type' => 'individual',
-            'to' => $to,
-        ];
-
+        $chaserLogId = isset($options['chaser_log_id']) ? (int) $options['chaser_log_id'] : null;
         $templateName = trim((string) ($options['template_name'] ?? ''));
+
         if ($templateName !== '') {
             $languageCode = trim((string) ($options['template_language'] ?? 'en')) ?: 'en';
             $params = array_values((array) ($options['template_params'] ?? [$message]));
+            $extraComponents = [];
 
-            $templatePayload = [
-                'name' => $templateName,
-                'language' => [
-                    'code' => $languageCode,
-                ],
-            ];
-
-            if ($params !== []) {
-                $templatePayload['components'] = [
+            if ($templateName === 'tynbook_invoice_reminder_v1' || ! empty($options['interactive_template'])) {
+                $extraComponents = [
                     [
-                        'type' => 'body',
-                        'parameters' => array_map(
-                            fn ($val) => ['type' => 'text', 'text' => (string) $val],
-                            $params
-                        ),
+                        'type' => 'button',
+                        'sub_type' => 'url',
+                        'index' => '0',
+                        'parameters' => [
+                            ['type' => 'text', 'text' => (string) $invoice->public_token],
+                        ],
+                    ],
+                    [
+                        'type' => 'button',
+                        'sub_type' => 'quick_reply',
+                        'index' => '1',
+                        'parameters' => [
+                            ['type' => 'payload', 'payload' => "chaser:proof:{$invoice->uuid}"],
+                        ],
+                    ],
+                    [
+                        'type' => 'button',
+                        'sub_type' => 'quick_reply',
+                        'index' => '2',
+                        'parameters' => [
+                            ['type' => 'payload', 'payload' => "chaser:defer:{$invoice->uuid}"],
+                        ],
                     ],
                 ];
             }
 
-            $payload['type'] = 'template';
-            $payload['template'] = $templatePayload;
-        } else {
-            $payload['type'] = 'text';
-            $payload['text'] = [
-                'preview_url' => true,
-                'body' => $message,
-            ];
-        }
-
-        $endpoint = "https://graph.facebook.com/{$version}/{$phoneNumberId}/messages";
-        $response = Http::withToken($token)
-            ->acceptJson()
-            ->timeout(15)
-            ->post($endpoint, $payload);
-
-        if ($response->serverError()) {
-            throw new RuntimeException('WhatsApp Cloud API server error: '.$response->status());
-        }
-
-        if ($response->failed()) {
-            $rawErr = (string) ($response->json('error.message') ?? $response->body());
-            $err = Str::limit(str_replace($token, '[REDACTED]', $rawErr), 500);
-
-            return new NotificationResult(
-                success: false,
-                provider: 'whatsapp_cloud',
-                status: ChaserLog::STATUS_FAILED,
-                errorMessage: $err !== '' ? $err : 'WhatsApp Cloud API rejected the request.',
+            return $client->sendTemplate(
+                business: $business,
+                toPhone: '+'.$to,
+                templateName: $templateName,
+                languageCode: $languageCode,
+                bodyParams: $params,
+                extraComponents: $extraComponents,
+                dispatchType: 'chaser',
+                relatedType: 'invoice',
+                relatedId: $invoice->id,
+                chaserLogId: $chaserLogId,
             );
         }
 
-        return new NotificationResult(
-            success: true,
-            provider: 'whatsapp_cloud',
-            status: ChaserLog::STATUS_SENT,
-            providerMessageId: $response->json('messages.0.id'),
+        if (! empty($options['interactive_buttons'])) {
+            return $client->sendInteractiveButtons(
+                business: $business,
+                toPhone: '+'.$to,
+                body: $message,
+                buttons: [
+                    ['id' => "chaser:pay:{$invoice->uuid}", 'title' => 'Pay Now'],
+                    ['id' => "chaser:proof:{$invoice->uuid}", 'title' => 'Upload Proof'],
+                    ['id' => "chaser:defer:{$invoice->uuid}", 'title' => 'Need More Time'],
+                ],
+                dispatchType: 'chaser',
+                relatedType: 'invoice',
+                relatedId: $invoice->id,
+                chaserLogId: $chaserLogId,
+            );
+        }
+
+        return $client->sendText(
+            business: $business,
+            toPhone: '+'.$to,
+            body: $message,
+            dispatchType: 'chaser',
+            relatedType: 'invoice',
+            relatedId: $invoice->id,
+            chaserLogId: $chaserLogId,
         );
-    }
-
-    private function normalizeDigits(string $phone): string
-    {
-        $digits = preg_replace('/\D+/', '', $phone) ?? '';
-
-        if (str_starts_with($digits, '0') && strlen($digits) === 11) {
-            return '234'.substr($digits, 1);
-        }
-
-        if (strlen($digits) === 10) {
-            return '234'.$digits;
-        }
-
-        return $digits;
     }
 }

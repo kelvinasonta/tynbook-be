@@ -4,6 +4,7 @@ namespace Modules\Notifications\Mail;
 
 use Modules\Workspace\Models\TeamInvitation;
 use Modules\Notifications\Services\EmailTemplateService;
+use Modules\Shared\Services\PlatformBrand;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -37,7 +38,7 @@ class TeamInvitationMail extends Mailable
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => $this->invitation->business?->name ?? 'TynBook',
+                'brandName' => $this->invitation->business?->name ?? PlatformBrand::name(),
             ],
         );
     }
@@ -55,7 +56,7 @@ class TeamInvitationMail extends Mailable
         return app(EmailTemplateService::class)->render('team_invitation', [
             'invitee_name' => $invitee,
             'inviter_name' => $this->invitation->inviter?->name ?? 'The organization owner',
-            'business_name' => $this->invitation->business?->name ?? 'TynBook',
+            'business_name' => $this->invitation->business?->name ?? PlatformBrand::name(),
             'role_name' => $this->invitation->role ?? 'member',
             'accept_url' => $this->acceptUrl,
             'expires_at' => $this->invitation->expires_at?->format('d M Y') ?? '',

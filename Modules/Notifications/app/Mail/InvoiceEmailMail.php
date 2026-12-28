@@ -5,6 +5,7 @@ namespace Modules\Notifications\Mail;
 use Modules\Invoicing\Models\Invoice;
 use Modules\Notifications\Services\EmailTemplateService;
 use Modules\Shared\Services\Money;
+use Modules\Shared\Services\PlatformBrand;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Attachment;
@@ -49,7 +50,7 @@ class InvoiceEmailMail extends Mailable
             with: [
                 'emailSubject' => trim($this->emailSubject) !== '' ? $this->emailSubject : $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => $this->invoice->business?->name ?? 'TynBook',
+                'brandName' => $this->invoice->business?->name ?? PlatformBrand::name(),
             ],
         );
     }
@@ -66,7 +67,7 @@ class InvoiceEmailMail extends Mailable
 
         return app(EmailTemplateService::class)->render($this->templateSlug, array_merge([
             'customer_name' => $this->invoice->customer?->name ?? 'Valued Customer',
-            'business_name' => $this->invoice->business?->name ?? 'TynBook',
+            'business_name' => $this->invoice->business?->name ?? PlatformBrand::name(),
             'invoice_number' => $this->invoice->invoice_number,
             'quote_number' => $this->invoice->invoice_number,
             'amount' => Money::formatNaira($this->invoice->total_kobo),

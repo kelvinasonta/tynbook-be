@@ -2,15 +2,20 @@
 
 namespace Modules\Notifications\Services;
 
-use Modules\Notifications\Models\ChaserLog;
-use Modules\Invoicing\Models\Invoice;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Modules\Invoicing\Models\Invoice;
+use Modules\Notifications\Models\ChaserLog;
+use Modules\Shared\Support\PhoneNormalizer;
 use RuntimeException;
 
 class TermiiSmsAdapter implements NotificationChannel
 {
+    public function __construct(
+        private readonly ?WhatsAppCredentialResolver $credentials = null,
+    ) {}
+
     /**
      * @param  array<string, mixed>  $options
      */
@@ -19,16 +24,13 @@ class TermiiSmsAdapter implements NotificationChannel
         $invoice->loadMissing(['customer', 'business']);
         $business = $invoice->business;
 
-        $businessKey = trim((string) ($business?->termii_api_key ?? ''));
-        $apiKey = $businessKey !== '' ? $businessKey : trim((string) config('services.termii.api_key'));
-        $senderId = $businessKey !== ''
-            ? (trim((string) ($business?->termii_sender_id ?: config('services.termii.sender_id', 'TynBook'))) ?: 'TynBook')
-            : trim((string) config('services.termii.sender_id', 'TynBook'));
-        $rawChannel = trim((string) ($business?->termii_channel ?: config('services.termii.channel', 'generic')));
-        $channel = in_array($rawChannel, ['generic', 'dnd', 'whatsapp'], true) ? $rawChannel : 'generic';
-        $baseUrl = rtrim((string) config('services.termii.base_url', 'https://api.ng.termii.com'), '/');
+        $resolved = ($this->credentials ?? app(WhatsAppCredentialResolver::class))->resolveTermii($business);
+        $apiKey = $resolved['api_key'];
+        $senderId = $resolved['sender_id'];
+        $channel = $resolved['channel'];
+        $baseUrl = $resolved['base_url'];
 
-        $to = $invoice->customer?->whatsappDigits() ?: $this->normalizeDigits($recipient);
+        $to = $invoice->customer?->whatsappDigits() ?: PhoneNormalizer::toWhatsAppDigits($recipient);
 
         if ($apiKey === '') {
             Log::info('TynBook Termii API key missing; SMS reminder logged only.', [

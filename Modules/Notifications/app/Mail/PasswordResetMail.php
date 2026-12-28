@@ -4,6 +4,7 @@ namespace Modules\Notifications\Mail;
 
 use Modules\Auth\Models\User;
 use Modules\Notifications\Services\EmailTemplateService;
+use Modules\Shared\Services\PlatformBrand;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
@@ -39,7 +40,7 @@ class PasswordResetMail extends Mailable implements ShouldQueue
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => 'TynBook',
+                'brandName' => PlatformBrand::name(),
             ],
         );
     }

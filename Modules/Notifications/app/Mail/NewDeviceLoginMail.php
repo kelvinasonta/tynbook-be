@@ -10,6 +10,7 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 use Modules\Auth\Models\User;
 use Modules\Notifications\Services\EmailTemplateService;
+use Modules\Shared\Services\PlatformBrand;
 
 class NewDeviceLoginMail extends Mailable implements ShouldQueue
 {
@@ -39,7 +40,7 @@ class NewDeviceLoginMail extends Mailable implements ShouldQueue
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => config('app.name', 'TynBook'),
+                'brandName' => PlatformBrand::name(),
             ],
         );
     }

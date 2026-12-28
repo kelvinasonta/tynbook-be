@@ -3,6 +3,16 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Notifications\Http\Controllers\EmailSystemController;
 use Modules\Notifications\Http\Controllers\NotificationController;
+use Modules\Notifications\Http\Controllers\StaffWhatsAppLinkController;
+use Modules\Notifications\Http\Controllers\WhatsAppIntegrationController;
+use Modules\Notifications\Http\Controllers\WhatsAppWebhookController;
+use Modules\Notifications\Http\Middleware\VerifyMetaSignature;
+
+// Public Meta WhatsApp Cloud API Webhook Ingress
+Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])
+    ->middleware('throttle:120,1');
+Route::post('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'handle'])
+    ->middleware([VerifyMetaSignature::class, 'throttle:600,1']);
 
 Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // Email System & Templates
@@ -19,4 +29,10 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead']);
     Route::post('/notifications/test-pulse', [NotificationController::class, 'testPulse'])->middleware('throttle:15,1');
+
+    // WhatsApp Integration Diagnostics & Staff Phone Linking
+    Route::post('/integrations/whatsapp/test', [WhatsAppIntegrationController::class, 'sendTest'])->middleware('throttle:15,1');
+    Route::post('/account/whatsapp/request-otp', [StaffWhatsAppLinkController::class, 'requestOtp'])->middleware('throttle:5,15');
+    Route::post('/account/whatsapp/verify-otp', [StaffWhatsAppLinkController::class, 'verifyOtp'])->middleware('throttle:10,15');
+    Route::delete('/account/whatsapp', [StaffWhatsAppLinkController::class, 'unlink'])->middleware('throttle:15,1');
 });

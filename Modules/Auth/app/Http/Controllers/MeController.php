@@ -17,13 +17,19 @@ class MeController extends Controller
     public function __invoke(Request $request, RoleService $roleService): JsonResponse
     {
         $user = $request->user();
-        $business = $this->business($request);
+        abort_if($user->is_suspended, 403, 'Your platform account has been suspended.');
+
+        $headerOrgId = $request->header('X-Organization-Id') ?? $request->header('X-Business-Id');
+        $hasOrgHeader = $headerOrgId !== null && trim((string) $headerOrgId) !== '';
+        $business = (! $hasOrgHeader && $user->is_super_admin && ! $user->activeBusiness())
+            ? null
+            : $this->business($request);
 
         return response()->json([
             'user' => new UserResource($user),
             'business' => $business ? new BusinessResource($business) : null,
-            'role' => $user->roleInBusiness($business),
-            'permissions' => $roleService->effectivePermissions($business, $user),
+            'role' => $business ? $user->roleInBusiness($business) : null,
+            'permissions' => $business ? $roleService->effectivePermissions($business, $user) : [],
             'organizations' => $this->userOrganizationsPayload($user, $business),
         ]);
     }

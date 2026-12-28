@@ -10,6 +10,7 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 use Modules\Auth\Models\User;
 use Modules\Notifications\Services\EmailTemplateService;
+use Modules\Shared\Services\PlatformBrand;
 
 class PasswordChangedMail extends Mailable implements ShouldQueue
 {
@@ -40,7 +41,7 @@ class PasswordChangedMail extends Mailable implements ShouldQueue
             with: [
                 'emailSubject' => $rendered['subject'],
                 'renderedBodyHtml' => $rendered['body_html'],
-                'brandName' => 'TynBook',
+                'brandName' => PlatformBrand::name(),
             ],
         );
     }

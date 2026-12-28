@@ -29,6 +29,9 @@ class User extends Authenticatable implements MustVerifyEmail
         'first_name',
         'last_name',
         'email',
+        'whatsapp_phone',
+        'whatsapp_verified_at',
+        'whatsapp_active_business_id',
         'password',
         'email_verified_at',
         'oauth_provider',
@@ -182,6 +185,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'whatsapp_verified_at' => 'datetime',
             'password' => 'hashed',
             'two_factor_secret' => 'encrypted',
             'two_factor_recovery_codes' => 'encrypted:array',
