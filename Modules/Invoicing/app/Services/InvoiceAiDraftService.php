@@ -10,7 +10,9 @@ use Modules\Invoicing\Actions\QueryAiGroundingDataAction;
 use Modules\Invoicing\Data\DraftInvoiceAiData;
 use Modules\Invoicing\Models\CatalogItem;
 use Modules\Invoicing\Models\Invoice;
-use Modules\Shared\Services\AiGatewayService;
+use Modules\Assistant\Services\AiComplexityClassifier;
+use Modules\Assistant\Services\AiGatewayService;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Workspace\Models\Business;
 
 class InvoiceAiDraftService
@@ -51,7 +53,8 @@ class InvoiceAiDraftService
         $systemPrompt = $this->buildSystemPrompt($today, $tz, $defaultVat, $defaultDocumentType);
         $userPrompt = $this->buildUserPrompt($cleanPrompt, $customers, $catalogItems);
 
-        $llmResponse = $this->ai->generateJson($systemPrompt, $userPrompt);
+        $draftTier = app(AiComplexityClassifier::class)->classifyDraft($cleanPrompt);
+        $llmResponse = $this->ai->generateJson($systemPrompt, $userPrompt, ['tier' => $draftTier]);
 
         if ($llmResponse !== null) {
             $raw = $llmResponse['data'];
@@ -79,14 +82,72 @@ class InvoiceAiDraftService
         );
     }
 
+    /**
+     * Snap-to-Invoice: extract structured invoice/quote fields from an uploaded LPO PDF or order photo.
+     *
+     * @return array<string, mixed>
+     */
+    public function draftFromDocument(
+        Business $business,
+        string $bytes,
+        string $mimeType,
+        ?string $promptHint = null,
+        ?string $defaultDocumentType = null,
+        ?string $timezone = null,
+    ): array {
+        $tz = $this->resolveTimezone($timezone);
+        $today = Carbon::now($tz)->startOfDay();
+        $customers = $this->groundingQueries->customersFor($business);
+        $catalogItems = $this->groundingQueries->activeCatalogItemsFor($business);
+        $defaultVat = $business->vat_registered ? (float) ($business->default_vat_rate ?? 7.5) : 0.0;
+
+        $systemPrompt = $this->buildSystemPrompt($today, $tz, $defaultVat, $defaultDocumentType)
+            ."\nThis input is an uploaded image or PDF of an LPO, order, or quote. Extract the buyer/customer, LPO number, line items, quantities, unit prices, and due date.";
+        $hint = trim((string) ($promptHint ?? '')) ?: 'Extract invoice/order details from this attached document.';
+        $userPrompt = $this->buildUserPrompt($hint, $customers, $catalogItems);
+
+        $llmResponse = $this->ai->generateJsonFromMedia(
+            $bytes,
+            $mimeType,
+            $systemPrompt,
+            $userPrompt,
+            30,
+            ['tier' => AiGatewayService::TIER_HIGH],
+        );
+        if ($llmResponse !== null) {
+            $raw = $llmResponse['data'];
+            $source = $llmResponse['provider'];
+            $model = $llmResponse['model'];
+            $latencyMs = $llmResponse['latency_ms'];
+        } else {
+            $raw = $this->parseLocally($hint, $customers, $catalogItems, $today, $tz, $defaultVat, $defaultDocumentType);
+            $source = 'local_fallback';
+            $model = 'tynbook-local-parser-v1';
+            $latencyMs = 0;
+        }
+
+        return $this->sanitizeDraft(
+            $raw,
+            $customers,
+            $catalogItems,
+            $today,
+            $defaultVat,
+            $defaultDocumentType,
+            $source,
+            $model,
+            $latencyMs
+        );
+    }
+
     private function buildSystemPrompt(Carbon $today, string $tz, float $defaultVat, ?string $defaultDocumentType): string
     {
         $docDefault = in_array($defaultDocumentType, [Invoice::DOC_INVOICE, Invoice::DOC_QUOTATION, Invoice::DOC_PROFORMA], true)
             ? $defaultDocumentType
             : Invoice::DOC_INVOICE;
+        $brandName = PlatformBrand::name();
 
         return <<<PROMPT
-You are TynBook Invoice AI, a structured data extraction engine for Nigerian and African B2B SMEs.
+You are {$brandName} Invoice AI, a structured data extraction engine for Nigerian and African B2B SMEs.
 Convert the user's natural language or pasted WhatsApp/email message into a strict JSON object for a draft invoice, quotation, or proforma.
 
 Reference context:
@@ -197,7 +258,7 @@ PROMPT;
         $matchedCustomer = $this->matchCustomerLocally($prompt, $customers);
         $suggestedCustomerName = null;
         if (! $matchedCustomer) {
-            if (preg_match('/\b(?:bill|invoice|quote|proforma\s+for|for|to)\s+([A-Z][A-Za-z0-9&\.\-\s]{1,50}?)(?=\s+(?:for\b|\d+|on\b|with\b|due\b|at\b|@|lpo\b|net\b)|\s*[,:\-\n]|$)/i', $prompt, $m)) {
+            if (preg_match('/(?:\b(?:bill|invoice|quote|quotation|pro-?forma)(?:\s+(?:for|to))?|\b(?:for|to))\s+([A-Z][A-Za-z0-9&\.\-\s]{1,50}?)(?=\s+(?:for\b|₦|ngn\b|\d+|on\b|with\b|due\b|at\b|@|lpo\b|net\b)|\s*[,:\-\n]|$)/iu', $prompt, $m)) {
                 $candidate = trim($m[1]);
                 if ($candidate !== '' && ! preg_match('/^(me|us|this|that|today|tomorrow|\d+)$/i', $candidate)) {
                     $suggestedCustomerName = $candidate;
@@ -405,6 +466,25 @@ PROMPT;
                 }
             }
 
+            // Pattern B2: "<amount> for <description>" (e.g. "₦500k for turbine audit" or "120k for cold storage rental")
+            if (preg_match('/(?:(?:₦|NGN|N)\s*([\d,.]+(?:\s*[km])?)|\b([\d,.]+\s*[km]))\s+for\s+([A-Za-z][A-Za-z0-9\s\-\/&()]{2,80}?)(?=\s*(?:,\s*(?:vat|wht|due|with|plus|\+)|due\b|with\s+vat\b|\+\s*vat\b|$))/i', $seg, $m)) {
+                $amtRaw = trim($m[1] !== '' ? $m[1] : $m[2]);
+                $desc = trim($m[3]);
+                $unitKobo = $this->parseNairaAmountToKobo($amtRaw);
+                if ($unitKobo > 0 && $desc !== '' && ! preg_match('/\b(discount|off|vat|wht)\b/i', $desc)) {
+                    $matchedCat = $this->matchCatalogItemLocally($desc, $catalogItems);
+                    $items[] = [
+                        'catalog_item_id' => $matchedCat?->id,
+                        'description' => $matchedCat ? $matchedCat->name : ucfirst($desc),
+                        'quantity' => 1,
+                        'unit_price_kobo' => $unitKobo,
+                        'tax_treatment' => $matchedCat?->tax_treatment ?? 'taxable',
+                        'discount_kobo' => 0,
+                    ];
+                    continue;
+                }
+            }
+
             // Pattern C: Catalog item matched directly with optional quantity
             $matchedCat = $this->matchCatalogItemLocally($seg, $catalogItems);
             if ($matchedCat) {
@@ -536,8 +616,9 @@ PROMPT;
             ? Str::limit(trim($raw['wht_category']), 100)
             : null;
 
-        $discountType = in_array($raw['discount_type'] ?? 'none', ['none', 'percent', 'fixed'], true)
-            ? (string) $raw['discount_type']
+        $rawDiscountType = (string) ($raw['discount_type'] ?? 'none');
+        $discountType = in_array($rawDiscountType, ['none', 'percent', 'fixed'], true)
+            ? $rawDiscountType
             : 'none';
         $discountValue = isset($raw['discount_value']) && is_numeric($raw['discount_value'])
             ? max(0.0, (float) $raw['discount_value'])

@@ -9,6 +9,7 @@ use Modules\Invoicing\Http\Requests\DraftInvoiceAiRequest;
 use Modules\Invoicing\Services\InvoiceAiDraftService;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\PlatformBrand;
 
 class InvoiceAiController extends Controller
 {
@@ -24,17 +25,31 @@ class InvoiceAiController extends Controller
         if (! config('services.ai.enabled', false)) {
             return response()->json([
                 'code' => 'feature_locked',
-                'message' => 'TynBook Invoice AI is currently locked for this release.',
+                'message' => PlatformBrand::name().' Invoice AI is currently locked for this release.',
             ], 403);
         }
 
         $business = $this->business($request);
         $this->authorizeAnyPermission($request, $business, ['invoices.create', 'quotes.create']);
 
-        $result = $this->draftService->draftFromPrompt(
-            $business,
-            DraftInvoiceAiData::fromRequest($request->validated()),
-        );
+        if ($request->hasFile('document')) {
+            $file = $request->file('document');
+            $bytes = (string) file_get_contents($file->getRealPath());
+            $mime = (string) ($file->getMimeType() ?: 'image/jpeg');
+            $result = $this->draftService->draftFromDocument(
+                $business,
+                $bytes,
+                $mime,
+                $request->validated('prompt'),
+                $request->validated('document_type'),
+                $request->validated('timezone'),
+            );
+        } else {
+            $result = $this->draftService->draftFromPrompt(
+                $business,
+                DraftInvoiceAiData::fromRequest($request->validated()),
+            );
+        }
 
         $this->audit->log(
             $business,

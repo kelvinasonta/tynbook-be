@@ -27,6 +27,11 @@ class StoreChaserRuleRequest extends FormRequest
             'whatsapp_template_name' => ['nullable', 'string', 'max:120'],
             'whatsapp_template_language' => ['nullable', 'string', 'max:20'],
             'is_active' => ['nullable', 'boolean'],
+            'fallback_enabled' => ['nullable', 'boolean'],
+            'fallback_after_hours' => ['nullable', 'integer', 'min:1', 'max:72'],
+            'fallback_channel' => ['nullable', 'in:sms,email,both'],
+            'bundle_overdue_statements' => ['nullable', 'boolean'],
+            'use_adaptive_timing' => ['nullable', 'boolean'],
         ];
     }
 }

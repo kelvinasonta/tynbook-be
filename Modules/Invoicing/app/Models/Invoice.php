@@ -113,10 +113,20 @@ class Invoice extends Model
         'total_kobo',
         'net_payable_kobo',
         'paid_kobo',
+        'credit_note_total_kobo',
+        'view_count',
+        'last_viewed_at',
         'status',
         'approval_status',
         'approved_by',
         'approved_at',
+        'accepted_signature_name',
+        'accepted_signature_title',
+        'accepted_ip',
+        'accepted_at',
+        'counter_offer_notes',
+        'counter_offer_status',
+        'counter_offer_at',
         'rejected_reason',
         'rejected_at',
         'source_quote_id',
@@ -126,6 +136,10 @@ class Invoice extends Model
         'converted_at',
         'is_disputed',
         'chaser_paused',
+        'promised_pay_date',
+        'promised_pay_note',
+        'promised_pay_recorded_at',
+        'promise_broken_notified_at',
         'chaser_channels',
         'dispute_reason',
         'credit_limit_exceeded',
@@ -171,8 +185,16 @@ class Invoice extends Model
             'discount_kobo' => 'integer',
             'early_discount_enabled' => 'boolean',
             'chaser_paused' => 'boolean',
+            'promised_pay_date' => 'date:Y-m-d',
+            'promised_pay_recorded_at' => 'datetime',
+            'promise_broken_notified_at' => 'datetime',
             'chaser_channels' => 'array',
             'scheduled_send_at' => 'datetime',
+            'accepted_at' => 'datetime',
+            'counter_offer_at' => 'datetime',
+            'last_viewed_at' => 'datetime',
+            'view_count' => 'integer',
+            'credit_note_total_kobo' => 'integer',
             'early_discount_rate' => 'float',
             'early_discount_days' => 'integer',
             'early_discount_kobo' => 'integer',
@@ -278,9 +300,30 @@ class Invoice extends Model
         return $this->hasMany(ChaserLog::class);
     }
 
+    public function milestones(): HasMany
+    {
+        return $this->hasMany(InvoiceMilestone::class)->orderBy('sort_order');
+    }
+
+    public function views(): HasMany
+    {
+        return $this->hasMany(InvoiceView::class)->latest('viewed_at');
+    }
+
+    public function creditNotes(): HasMany
+    {
+        return $this->hasMany(CreditNote::class)->latest('issued_at');
+    }
+
     public function getEffectivePayableKoboAttribute(): int
     {
-        return max(0, (int) $this->net_payable_kobo - (int) $this->early_discount_kobo + (int) $this->late_fee_kobo);
+        return max(
+            0,
+            (int) $this->net_payable_kobo
+            - (int) $this->early_discount_kobo
+            + (int) $this->late_fee_kobo
+            - (int) $this->credit_note_total_kobo
+        );
     }
 
     public function getEarlyDiscountEligibleAttribute(): bool

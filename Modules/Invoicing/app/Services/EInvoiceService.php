@@ -3,6 +3,7 @@
 namespace Modules\Invoicing\Services;
 
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\PlatformBrand;
 
 use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\Invoice;
@@ -68,18 +69,29 @@ class EInvoiceService
             ],
         ];
 
+        $isNigerianWorkspace = $this->isNigerianWorkspace($business);
         $requiredMet = collect($checks)->where('required', true)->every('passed', true);
 
         return [
+            'applicable' => $isNigerianWorkspace,
             'schema_ready' => $requiredMet,
             'live_clearance_configured' => (bool) $business?->has_einvoice_credentials
                 && in_array($business?->einvoice_mode, ['sandbox', 'production'], true),
             'einvoice_status' => $invoice->einvoice_status ?? Invoice::EINVOICE_NOT_SUBMITTED,
             'einvoice_irn' => $invoice->einvoice_irn,
             'einvoice_csid' => $invoice->einvoice_csid,
-            'disclaimer' => 'Structured UBL/NRS-MBS readiness payload and TynBook QR authenticity verification. Official government IRN/CSID clearance requires an authorized NRS/FIRS Access Point Provider connection.',
+            'disclaimer' => $isNigerianWorkspace
+                ? 'Structured UBL/NRS-MBS readiness payload and '.PlatformBrand::name().' QR authenticity verification. Official government IRN/CSID clearance requires an authorized NRS/FIRS Access Point Provider connection.'
+                : 'NRS/FIRS e-invoicing applies to NGN-denominated Nigerian tax workspaces. Non-Nigerian workspaces use standard VAT/invoice verification.',
             'checks' => $checks,
         ];
+    }
+
+    public function isNigerianWorkspace(?Business $business): bool
+    {
+        $currency = strtoupper(trim((string) ($business?->currency ?? 'NGN')));
+
+        return $currency === '' || $currency === 'NGN';
     }
 
     /**
@@ -99,13 +111,15 @@ class EInvoiceService
         $officialClearance = $invoice->einvoice_status === Invoice::EINVOICE_CLEARED && ! empty($invoice->einvoice_irn);
         $einvoiceStatus = $invoice->einvoice_status ?? Invoice::EINVOICE_NOT_SUBMITTED;
 
+        $currencyCode = strtoupper((string) ($invoice->currency ?: $business?->currency ?: 'NGN'));
+
         return [
             'profile' => 'NG-NRS-MBS-READINESS-1.0',
             'document_type' => strtoupper($invoice->document_type ?? Invoice::DOC_INVOICE),
             'invoice_number' => $invoice->invoice_number,
             'issue_date' => $invoice->issue_date?->format('Y-m-d'),
             'due_date' => $invoice->due_date?->format('Y-m-d'),
-            'currency_code' => 'NGN',
+            'currency_code' => $currencyCode,
             'purchase_order_reference' => $invoice->lpo_number,
             'verification_url' => $verificationUrl,
             'official_clearance' => $officialClearance,

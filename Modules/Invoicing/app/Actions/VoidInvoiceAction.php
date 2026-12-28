@@ -55,7 +55,12 @@ class VoidInvoiceAction
 
         $voided = DB::transaction(function () use ($invoice): ?Invoice {
             $locked = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
-            if ($locked->status === Invoice::STATUS_VOID || $locked->paid_kobo > 0 || $locked->payments()->where('status', 'confirmed')->exists()) {
+            if (
+                $locked->status === Invoice::STATUS_VOID
+                || $locked->paid_kobo > 0
+                || $locked->credit_note_total_kobo > 0
+                || $locked->payments()->where('status', 'confirmed')->exists()
+            ) {
                 return null;
             }
             $locked->update([
@@ -68,7 +73,7 @@ class VoidInvoiceAction
         });
 
         if (! $voided) {
-            return response()->json(['message' => 'Cannot void an invoice with confirmed payments.'], 422);
+            return response()->json(['message' => 'Cannot void an invoice with confirmed payments or issued credit notes.'], 422);
         }
 
         $this->audit->log($business, $actor, 'invoice.voided', $voided, [

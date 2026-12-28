@@ -42,6 +42,8 @@ class StoreQuoteRequest extends FormRequest
             'items.*.tax_treatment' => ['nullable', 'in:taxable,zero_rated,exempt'],
             'items.*.hsn_sac_code' => ['nullable', 'string', 'max:32'],
             'items.*.discount_kobo' => ['nullable', 'integer', 'min:0'],
+            'items.*.is_optional' => ['nullable', 'boolean'],
+            'items.*.is_selected' => ['nullable', 'boolean'],
         ];
     }
 }

@@ -1,8 +1,8 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use Modules\Inventory\Http\Controllers\CatalogItemController;
 use Modules\Invoicing\Http\Controllers\ChaserController;
+use Modules\Invoicing\Http\Controllers\CustomerPortalController;
 use Modules\Invoicing\Http\Controllers\InvoiceAiController;
 use Modules\Invoicing\Http\Controllers\InvoiceController;
 use Modules\Invoicing\Http\Controllers\PublicInvoiceController;
@@ -14,19 +14,29 @@ Route::middleware(['throttle:60,1'])->group(function (): void {
     Route::get('/public/invoices/{token}', [PublicInvoiceController::class, 'show']);
     Route::get('/public/receipts/{token}', [PublicInvoiceController::class, 'showReceipt']);
     Route::get('/public/receipts/{token}/pdf', [PublicInvoiceController::class, 'receiptPdf']);
+    Route::get('/public/portal/{token}', [CustomerPortalController::class, 'showPublic']);
 });
 
 Route::post('/public/invoices/{token}/transfer-proof', [PublicInvoiceController::class, 'submitTransferProof'])
     ->middleware('throttle:10,1');
 Route::post('/public/invoices/{token}/checkout', [PublicInvoiceController::class, 'initializeCheckout'])
     ->middleware('throttle:15,1');
+Route::post('/public/invoices/{token}/quote-options', [PublicInvoiceController::class, 'updateQuoteOptions'])
+    ->middleware('throttle:30,1');
+Route::post('/public/invoices/{token}/quote-accept', [PublicInvoiceController::class, 'acceptQuoteWithSignature'])
+    ->middleware('throttle:15,1');
+Route::post('/public/invoices/{token}/quote-counter', [PublicInvoiceController::class, 'submitQuoteCounterOffer'])
+    ->middleware('throttle:15,1');
 
 Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     // Products & Services Catalog (used by Invoices & Quotes)
-    Route::get('/catalog-items', [CatalogItemController::class, 'index']);
-    Route::post('/catalog-items', [CatalogItemController::class, 'store']);
-    Route::put('/catalog-items/{catalogItem}', [CatalogItemController::class, 'update']);
-    Route::delete('/catalog-items/{catalogItem}', [CatalogItemController::class, 'destroy']);
+    if (class_exists(\Modules\Inventory\Http\Controllers\CatalogItemController::class)) {
+        $catalogCtrl = \Modules\Inventory\Http\Controllers\CatalogItemController::class;
+        Route::get('/catalog-items', [$catalogCtrl, 'index']);
+        Route::post('/catalog-items', [$catalogCtrl, 'store']);
+        Route::put('/catalog-items/{catalogItem}', [$catalogCtrl, 'update']);
+        Route::delete('/catalog-items/{catalogItem}', [$catalogCtrl, 'destroy']);
+    }
 
     // Recurring Invoices
     Route::get('/recurring-invoices', [RecurringInvoiceController::class, 'index']);
@@ -71,6 +81,10 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::patch('/invoices/{invoice}/payment-terms', [InvoiceController::class, 'updateDraftPaymentTerms']);
     Route::post('/invoices/{invoice}/make-recurring', [InvoiceController::class, 'makeRecurring']);
     Route::post('/invoices/{invoice}/whatsapp', [InvoiceController::class, 'whatsappLink']);
+    Route::get('/invoices/{invoice}/guard-check', [InvoiceController::class, 'guardCheck']);
+    Route::put('/invoices/{invoice}/milestones', [InvoiceController::class, 'syncMilestones']);
+    Route::post('/invoices/{invoice}/credit-notes', [InvoiceController::class, 'issueCreditNote']);
+    Route::get('/customers/{customer}/portal-link', [CustomerPortalController::class, 'portalLink']);
 
     Route::put('/settings/payment-terms', [InvoiceController::class, 'updatePaymentTermsSettings']);
 
@@ -102,6 +116,8 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::patch('/chasers/rules/{chaserRule}', [ChaserController::class, 'updateRule']);
     Route::delete('/chasers/rules/{chaserRule}', [ChaserController::class, 'deleteRule']);
     Route::get('/chasers/upcoming', [ChaserController::class, 'upcoming']);
+    Route::get('/chasers/promises', [ChaserController::class, 'promises']);
+    Route::get('/chasers/payer-profiles', [ChaserController::class, 'payerProfiles']);
     Route::get('/chasers/logs', [ChaserController::class, 'logs']);
     Route::post('/chasers/logs/{chaserLog}/retry', [ChaserController::class, 'retryLog']);
     Route::get('/chasers/settings', [ChaserController::class, 'channelSettings']);

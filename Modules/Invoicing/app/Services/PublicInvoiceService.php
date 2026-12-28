@@ -12,7 +12,9 @@ use Modules\Invoicing\Models\Invoice;
 use Modules\Payments\Actions\SubmitTransferProofAction;
 use Modules\Payments\Models\Receipt;
 use Modules\Payments\Services\BachsService;
+use Modules\Payments\Services\FlutterwaveService;
 use Modules\Payments\Services\PaystackService;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use RuntimeException;
 
@@ -24,6 +26,7 @@ class PublicInvoiceService
         private readonly SubmitTransferProofAction $submitTransferProofAction,
         private readonly PaystackService $paystack,
         private readonly BachsService $bachs,
+        private readonly FlutterwaveService $flutterwave,
     ) {}
 
     /**
@@ -46,20 +49,25 @@ class PublicInvoiceService
         $preferredGateway = $biz?->preferred_payment_gateway ?: 'paystack';
         $hasPaystack = ! empty($biz?->paystack_secret_key);
         $hasBachs = ! empty($biz?->bachs_secret_key);
+        $hasFlutterwave = ! empty($biz?->flutterwave_secret_key);
 
         if ($biz !== null) {
-            unset($biz->paystack_secret_key, $biz->bachs_secret_key);
+            unset($biz->paystack_secret_key, $biz->bachs_secret_key, $biz->flutterwave_secret_key);
         }
 
         $activeTenantGateway = null;
-        if ($preferredGateway === 'bachs' && $hasBachs) {
+        if ($preferredGateway === 'flutterwave' && $hasFlutterwave) {
+            $activeTenantGateway = 'flutterwave';
+        } elseif ($preferredGateway === 'bachs' && $hasBachs) {
             $activeTenantGateway = 'bachs';
         } elseif ($preferredGateway === 'paystack' && $hasPaystack) {
             $activeTenantGateway = 'paystack';
-        } elseif ($hasBachs) {
-            $activeTenantGateway = 'bachs';
         } elseif ($hasPaystack) {
             $activeTenantGateway = 'paystack';
+        } elseif ($hasBachs) {
+            $activeTenantGateway = 'bachs';
+        } elseif ($hasFlutterwave) {
+            $activeTenantGateway = 'flutterwave';
         }
 
         return [
@@ -70,6 +78,7 @@ class PublicInvoiceService
                 'available_providers' => array_values(array_filter([
                     $hasPaystack ? 'paystack' : null,
                     $hasBachs ? 'bachs' : null,
+                    $hasFlutterwave ? 'flutterwave' : null,
                 ])),
             ],
             'authenticity' => [
@@ -84,7 +93,7 @@ class PublicInvoiceService
                 'official_government_clearance' => $invoice->einvoice_status === Invoice::EINVOICE_CLEARED && ! empty($invoice->einvoice_irn),
                 'verification_note' => $invoice->einvoice_irn
                     ? "Issued & cleared with e-invoice reference {$invoice->einvoice_irn}."
-                    : 'Verified TynBook ledger record. Not yet cleared by an external government MBS portal.',
+                    : 'Verified '.PlatformBrand::name().' ledger record. Not yet cleared by an external government MBS portal.',
             ],
         ];
     }
@@ -169,19 +178,22 @@ class PublicInvoiceService
         $business = $invoice->business;
         $hasPaystack = ! empty($business?->paystack_secret_key);
         $hasBachs = ! empty($business?->bachs_secret_key);
+        $hasFlutterwave = ! empty($business?->flutterwave_secret_key);
         $requested = $data->provider ?? ($business?->preferred_payment_gateway ?: 'paystack');
 
         $provider = match (true) {
+            $requested === 'flutterwave' && $hasFlutterwave => 'flutterwave',
             $requested === 'bachs' && $hasBachs => 'bachs',
             $requested === 'paystack' && $hasPaystack => 'paystack',
             $hasPaystack => 'paystack',
             $hasBachs => 'bachs',
+            $hasFlutterwave => 'flutterwave',
             default => null,
         };
 
         if ($provider === null) {
             return response()->json([
-                'message' => 'This business has not connected a Paystack or Bachs payment gateway yet.',
+                'message' => 'This business has not connected a Paystack, Flutterwave, or Bachs payment gateway yet.',
             ], 422);
         }
 
@@ -198,10 +210,32 @@ class PublicInvoiceService
         $secrets = [
             (string) $business->paystack_secret_key,
             (string) $business->bachs_secret_key,
+            (string) $business->flutterwave_secret_key,
         ];
 
         try {
-            if ($provider === 'bachs') {
+            if ($provider === 'flutterwave') {
+                $init = $this->flutterwave->initializeCheckout([
+                    'secret_key' => (string) $business->flutterwave_secret_key,
+                    'reference' => $reference,
+                    'email' => $payerEmail,
+                    'customer_name' => $invoice->customer?->company_name ?: ($invoice->customer?->name ?? 'Customer'),
+                    'amount_kobo' => $balanceKobo,
+                    'currency' => $business->currency ?: 'NGN',
+                    'callback_url' => $callbackUrl,
+                    'brand_title' => $business->name ?: PlatformBrand::name().' Billing',
+                    'description' => "Invoice {$invoice->invoice_number}",
+                    'metadata' => [
+                        'purpose' => 'invoice_payment',
+                        'invoice_uuid' => $invoice->uuid,
+                        'invoice_token' => $invoice->public_token,
+                        'invoice_number' => $invoice->invoice_number,
+                        'business_id' => $business->id,
+                        'business_uuid' => $business->uuid,
+                    ],
+                ]);
+                $authUrl = $init['authorization_url'];
+            } elseif ($provider === 'bachs') {
                 $init = $this->bachs->initializeCheckout([
                     'secret_key' => (string) $business->bachs_secret_key,
                     'reference' => $reference,

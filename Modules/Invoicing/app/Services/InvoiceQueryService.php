@@ -5,10 +5,11 @@ namespace Modules\Invoicing\Services;
 use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\DocumentTemplate;
 use Modules\Invoicing\Models\Invoice;
-use Modules\Shared\Models\Tenant\ApprovalRequest;
+use Modules\Workspace\Models\ApprovalRequest;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ApprovalWorkflowService;
 use Modules\Documents\Services\PdfDocumentService;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Modules\Shared\Support\SecurityHelpers;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -52,6 +53,9 @@ class InvoiceQueryService
                 'sourceQuote:id,uuid,invoice_number,document_type',
                 'convertedInvoice:id,uuid,invoice_number,status',
             ])
+            ->withExists([
+                'chaserLogs as was_digitally_sent' => fn ($q) => $q->whereIn('status', ['sent', 'delivered', 'read', 'queued']),
+            ])
             ->latest('issue_date')
             ->latest('id')
             ->paginate($perPage);
@@ -70,6 +74,8 @@ class InvoiceQueryService
             'customer',
             'template',
             'items',
+            'milestones',
+            'creditNotes',
             'sourceQuote:id,uuid,invoice_number,document_type,approval_status',
             'convertedInvoice:id,uuid,invoice_number,status,net_payable_kobo,early_discount_kobo,late_fee_kobo,paid_kobo',
             'creditOverrider:id,uuid,name,email',
@@ -77,6 +83,11 @@ class InvoiceQueryService
             'payments' => fn ($q) => $q->with('receipt:id,payment_id,receipt_number,public_token')->latest('paid_at'),
             'chaserLogs' => fn ($q) => $q->latest('sent_at'),
         ]);
+
+        $invoice->setAttribute(
+            'was_digitally_sent',
+            $invoice->chaserLogs->contains(fn ($log) => in_array($log->status, ['sent', 'delivered', 'read', 'queued'], true))
+        );
 
         $approvalRequests = $this->tenantDb->runForBusiness($business, function () use ($invoice) {
             return ApprovalRequest::query()
@@ -109,7 +120,7 @@ class InvoiceQueryService
 
     public function streamCsvExport(Business $business): StreamedResponse
     {
-        $filename = 'tynbook-invoices-'.now()->format('Y-m-d').'.csv';
+        $filename = PlatformBrand::slug().'-invoices-'.now()->format('Y-m-d').'.csv';
 
         return response()->streamDownload(function () use ($business): void {
             $out = fopen('php://output', 'w');
@@ -148,6 +159,7 @@ class InvoiceQueryService
                     'net_payable_kobo',
                     'early_discount_kobo',
                     'late_fee_kobo',
+                    'credit_note_total_kobo',
                     'paid_kobo',
                 ])
                 ->with('customer:id,name,company_name,tin')

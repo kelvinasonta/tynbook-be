@@ -10,6 +10,7 @@ use Modules\Auth\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -105,12 +106,10 @@ class InvoiceExportService
 
         match ($sort) {
             'due_asc' => $query->orderBy('due_date', 'asc')->orderByDesc('id'),
-            'balance_desc' => $query->orderByRaw('(net_payable_kobo - paid_kobo) DESC')->orderByDesc('id'),
+            'balance_desc' => $query->orderByRaw('(net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0) - COALESCE(credit_note_total_kobo, 0) - paid_kobo) DESC')->orderByDesc('id'),
             'invoice_asc' => $query->orderBy('invoice_number', 'asc'),
             default => $query->orderByDesc('issue_date')->orderByDesc('id'),
         };
-
-        $invoices = $query->get();
 
         $headers = [
             'Invoice Number',
@@ -135,32 +134,37 @@ class InvoiceExportService
             'Days Overdue',
         ];
 
-        $rows = $invoices->map(fn (Invoice $inv): array => [
-            SecurityHelpers::sanitizeCsvCell($inv->invoice_number),
-            SecurityHelpers::sanitizeCsvCell($inv->customer?->company_name ?: $inv->customer?->name),
-            SecurityHelpers::sanitizeCsvCell($inv->customer?->email ?? ''),
-            SecurityHelpers::sanitizeCsvCell($inv->customer?->tin ?? ''),
-            $inv->issue_date?->format('Y-m-d') ?? '',
-            $inv->due_date?->format('Y-m-d') ?? '',
-            (string) $inv->status,
-            $inv->is_disputed ? 'Yes' : 'No',
-            (string) ($inv->credit_approval_status ?? ''),
-            SecurityHelpers::sanitizeCsvCell($inv->lpo_number ?? ''),
-            number_format($inv->subtotal_kobo / 100, 2, '.', ''),
-            number_format($inv->discount_kobo / 100, 2, '.', ''),
-            number_format($inv->vat_kobo / 100, 2, '.', ''),
-            number_format($inv->wht_kobo / 100, 2, '.', ''),
-            SecurityHelpers::sanitizeCsvCell($inv->wht_credit_note_number ?? ''),
-            number_format($inv->late_fee_kobo / 100, 2, '.', ''),
-            number_format($inv->net_payable_kobo / 100, 2, '.', ''),
-            number_format($inv->paid_kobo / 100, 2, '.', ''),
-            number_format($inv->balance_kobo / 100, 2, '.', ''),
-            (string) $inv->days_overdue,
-        ])->all();
+        $rows = [];
+        $query->chunk(250, function ($chunk) use (&$rows): void {
+            foreach ($chunk as $inv) {
+                $rows[] = [
+                    SecurityHelpers::sanitizeCsvCell($inv->invoice_number),
+                    SecurityHelpers::sanitizeCsvCell($inv->customer?->company_name ?: $inv->customer?->name),
+                    SecurityHelpers::sanitizeCsvCell($inv->customer?->email ?? ''),
+                    SecurityHelpers::sanitizeCsvCell($inv->customer?->tin ?? ''),
+                    $inv->issue_date?->format('Y-m-d') ?? '',
+                    $inv->due_date?->format('Y-m-d') ?? '',
+                    (string) $inv->status,
+                    $inv->is_disputed ? 'Yes' : 'No',
+                    (string) ($inv->credit_approval_status ?? ''),
+                    SecurityHelpers::sanitizeCsvCell($inv->lpo_number ?? ''),
+                    number_format($inv->subtotal_kobo / 100, 2, '.', ''),
+                    number_format($inv->discount_kobo / 100, 2, '.', ''),
+                    number_format($inv->vat_kobo / 100, 2, '.', ''),
+                    number_format($inv->wht_kobo / 100, 2, '.', ''),
+                    SecurityHelpers::sanitizeCsvCell($inv->wht_credit_note_number ?? ''),
+                    number_format($inv->late_fee_kobo / 100, 2, '.', ''),
+                    number_format($inv->net_payable_kobo / 100, 2, '.', ''),
+                    number_format($inv->paid_kobo / 100, 2, '.', ''),
+                    number_format($inv->balance_kobo / 100, 2, '.', ''),
+                    (string) $inv->days_overdue,
+                ];
+            }
+        });
 
         $date = now()->format('Y-m-d');
         $suffix = $status !== 'all' ? "-{$status}" : '';
-        $filename = "tynbook-invoices{$suffix}-{$date}.{$format}";
+        $filename = PlatformBrand::slug()."-invoices{$suffix}-{$date}.{$format}";
 
         return [
             'headers' => $headers,
