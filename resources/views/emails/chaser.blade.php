@@ -7,7 +7,7 @@
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; background-color: #f8fafc; margin: 0; padding: 24px;">
     <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px;">
         <div style="font-size: 16px; font-weight: 700; color: #047857; margin-bottom: 16px;">
-            {{ $invoice->business?->name ?? 'TynBook' }}
+            {{ $invoice->business?->name ?? \Modules\Shared\Services\PlatformBrand::name() }}
         </div>
 
         <p style="font-size: 14px; line-height: 1.6; color: #334155; margin: 0 0 20px;">
@@ -31,7 +31,7 @@
         </a>
 
         <p style="font-size: 11px; color: #94a3b8; margin-top: 24px;">
-            Sent via TynBook
+            Sent via {{ \Modules\Shared\Services\PlatformBrand::name() }}
         </p>
     </div>
 </body>

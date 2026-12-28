@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use Modules\Shared\Models\ExportJob;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -15,13 +16,25 @@ use Modules\Notifications\Services\InAppNotificationService;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Throwable;
 
-class GenerateExportJob implements ShouldQueue
+class GenerateExportJob implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public int $tries = 3;
+
+    /** @var list<int> */
+    public array $backoff = [15, 60, 180];
+
+    public int $uniqueFor = 300;
 
     public function __construct(
         public readonly int $exportJobId,
     ) {}
+
+    public function uniqueId(): string
+    {
+        return 'export_job:'.$this->exportJobId;
+    }
 
     public function handle(
         CustomerExportService $customerExporter,

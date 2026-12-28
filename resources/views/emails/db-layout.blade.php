@@ -19,7 +19,7 @@
     </tr>
     <tr>
       <td style="padding:16px 28px;background:#F9FAFB;border-top:1px solid #EAECF0;font-size:12px;color:#667085;">
-        Sent via {{ config('app.name', 'TynBook') }}.
+        Sent via {{ $platformBrandName ?? \Modules\Shared\Services\PlatformBrand::name() }}.
       </td>
     </tr>
   </table>
