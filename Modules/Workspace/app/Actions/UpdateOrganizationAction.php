@@ -71,6 +71,27 @@ class UpdateOrganizationAction
         }
         unset($validated['clear_bachs_secret_key']);
 
+        $flutterwaveKeyChanged = false;
+        if (! empty($validated['clear_flutterwave_secret_key'])) {
+            $validated['flutterwave_secret_key'] = null;
+            $validated['flutterwave_encryption_key'] = null;
+            $validated['flutterwave_webhook_secret'] = null;
+            $flutterwaveKeyChanged = ! empty($organization->flutterwave_secret_key);
+        } else {
+            foreach (['flutterwave_secret_key', 'flutterwave_encryption_key', 'flutterwave_webhook_secret'] as $flwSecret) {
+                if (array_key_exists($flwSecret, $validated)) {
+                    $trimmedFlw = trim((string) $validated[$flwSecret]);
+                    if ($trimmedFlw === '') {
+                        unset($validated[$flwSecret]);
+                    } else {
+                        $validated[$flwSecret] = $trimmedFlw;
+                        $flutterwaveKeyChanged = true;
+                    }
+                }
+            }
+        }
+        unset($validated['clear_flutterwave_secret_key']);
+
         $trackedFields = [
             'name',
             'rc_number',
@@ -85,6 +106,7 @@ class UpdateOrganizationAction
             'paystack_payment_link',
             'preferred_payment_gateway',
             'paystack_public_key',
+            'flutterwave_public_key',
             'default_vat_rate',
             'vat_registered',
             'default_wht_rate',
@@ -98,9 +120,9 @@ class UpdateOrganizationAction
         $organization->update($validated);
         $fresh = $organization->fresh();
         $changes = AuditLogger::diff($before, $fresh->only($trackedFields), $trackedFields);
-        $bankFieldsChanged = $paystackKeyChanged || $bachsKeyChanged || array_intersect(
+        $bankFieldsChanged = $paystackKeyChanged || $bachsKeyChanged || $flutterwaveKeyChanged || array_intersect(
             array_keys($changes),
-            ['bank_name', 'account_number', 'account_name', 'paystack_payment_link', 'preferred_payment_gateway', 'paystack_public_key']
+            ['bank_name', 'account_number', 'account_name', 'paystack_payment_link', 'preferred_payment_gateway', 'paystack_public_key', 'flutterwave_public_key']
         ) !== [];
 
         $this->audit->log(
@@ -113,6 +135,7 @@ class UpdateOrganizationAction
                 'changes' => $changes,
                 ...($paystackKeyChanged ? ['paystack_secret_key_updated' => true] : []),
                 ...($bachsKeyChanged ? ['bachs_credentials_updated' => true] : []),
+                ...($flutterwaveKeyChanged ? ['flutterwave_credentials_updated' => true] : []),
             ],
             $ip
         );

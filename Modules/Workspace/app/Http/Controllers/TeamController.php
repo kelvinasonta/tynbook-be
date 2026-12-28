@@ -22,6 +22,8 @@ use Modules\Workspace\Http\Requests\UpdateMemberStatusRequest;
 use Modules\Workspace\Models\TeamInvitation;
 use Modules\Auth\Http\Resources\UserResource;
 use Modules\Auth\Models\User;
+use Modules\Auth\Services\AuthService;
+use Modules\Shared\Data\RequestContextData;
 use Modules\Workspace\Http\Resources\BusinessResource;
 use Modules\Workspace\Services\TeamService;
 use Illuminate\Http\JsonResponse;
@@ -91,11 +93,16 @@ class TeamController extends Controller
         AcceptInvitationRequest $request,
         string $token,
         AcceptInvitationAction $action,
+        AuthService $authService,
     ): JsonResponse {
-        $result = $action->execute($token, $request->user('sanctum'), $request->validated(), $request->ip());
+        $result = $action->execute($token, $request->user('sanctum'), $request->validated(), $request->ip(), issueToken: false);
+        $issuedToken = $authService->issueToken(
+            $result['user'],
+            RequestContextData::fromRequest($request),
+        );
 
         return response()->json([
-            'token' => $result['token'],
+            'token' => $issuedToken,
             'user' => new UserResource($result['user']),
             'business' => new BusinessResource($result['business']),
             'role' => $result['role'],

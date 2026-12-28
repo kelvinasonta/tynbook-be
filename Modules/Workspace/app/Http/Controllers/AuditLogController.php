@@ -39,7 +39,7 @@ class AuditLogController extends Controller
                 'from_date' => $request->query('from_date'),
                 'to_date' => $request->query('to_date'),
             ],
-            $this->perPage($request, 25),
+            $this->perPage($request, 10),
         );
 
         return response()->json([

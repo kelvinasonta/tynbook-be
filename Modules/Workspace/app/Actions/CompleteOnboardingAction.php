@@ -16,6 +16,8 @@ class CompleteOnboardingAction
 
     public function execute(Business $business, User $actor, ?string $ip): Business
     {
+        $wasAlreadyCompleted = $business->onboarding_completed_at !== null;
+
         $business->forceFill([
             'onboarding_completed_at' => $business->onboarding_completed_at ?? now(),
             'onboarding_dismissed_at' => null,
@@ -26,20 +28,23 @@ class CompleteOnboardingAction
 
         $this->audit->log($fresh, $actor, 'onboarding.completed', $fresh, [
             'currency' => $fresh->currency,
+            'recompleted' => $wasAlreadyCompleted,
         ], $ip);
 
-        $this->notifications->notify(
-            business: $fresh,
-            type: 'onboarding.completed',
-            title: 'Workspace setup complete',
-            body: "{$fresh->name} is ready for invoicing and Business OS operations.",
-            userId: $actor->id,
-            actorId: $actor->id,
-            severity: 'success',
-            actionUrl: '/',
-            entityType: 'business',
-            entityId: $fresh->id
-        );
+        if (! $wasAlreadyCompleted) {
+            $this->notifications->notify(
+                business: $fresh,
+                type: 'onboarding.completed',
+                title: 'Workspace setup complete',
+                body: "{$fresh->name} is ready for invoicing and Business OS operations.",
+                userId: $actor->id,
+                actorId: $actor->id,
+                severity: 'success',
+                actionUrl: '/',
+                entityType: 'business',
+                entityId: $fresh->id
+            );
+        }
 
         return $fresh;
     }

@@ -2,11 +2,15 @@
 
 namespace Modules\Subscription\Services;
 
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Modules\Auth\Models\User;
+use Modules\Subscription\Models\PlatformPlan;
 use Modules\Workspace\Models\Business;
 
 class EntitlementService
 {
+    public const PLANS_CACHE_KEY = 'platform:plans:v1';
     public const PLANS = [
         'starter' => [
             'id' => 'starter',
@@ -28,6 +32,7 @@ class EntitlementService
             'paystack_webhook' => false,
             'multi_org' => false,
             'queued_exports' => false,
+            'approvals' => false,
             'description' => 'For solo founders & micro-businesses getting paid faster.',
         ],
         'business' => [
@@ -50,6 +55,7 @@ class EntitlementService
             'paystack_webhook' => true,
             'multi_org' => false,
             'queued_exports' => false,
+            'approvals' => true,
             'description' => 'For growing SMEs with a finance desk, CRM, projects & recurring clients.',
         ],
         'enterprise' => [
@@ -72,16 +78,114 @@ class EntitlementService
             'paystack_webhook' => true,
             'multi_org' => true,
             'queued_exports' => true,
+            'approvals' => true,
             'description' => 'For high-volume distributors, multi-branch teams & enterprise ops.',
         ],
     ];
 
     /**
-     * Load configured billing plans from config/billing.php with legacy constant fallback.
+     * Load configured billing plans from config/billing.php merged with live
+     * Super Admin overrides from `platform_plans` (Redis-cached).
      *
      * @return array<string, array<string, mixed>>
      */
     public function plans(): array
+    {
+        $base = $this->baseConfigPlans();
+        $dbPlans = $this->loadPlatformPlanOverrides();
+
+        if ($dbPlans === []) {
+            return $base;
+        }
+
+        $merged = $base;
+        foreach ($dbPlans as $planKey => $override) {
+            $fallback = $merged[$planKey] ?? [
+                'id' => $planKey,
+                'name' => ucfirst($planKey),
+                'price_kobo' => 0,
+                'annual_price_kobo' => 0,
+                'interval' => 'monthly',
+                'monthly_invoices_limit' => null,
+                'customers_limit' => null,
+                'team_members_limit' => null,
+                'workspaces_limit' => 1,
+                'vault_storage_limit_bytes' => 1_073_741_824,
+                'auto_chasers' => true,
+                'custom_chaser_rules' => false,
+                'whatsapp_sms_chasers' => false,
+                'recurring_invoices' => false,
+                'csv_export' => false,
+                'csv_import' => true,
+                'paystack_webhook' => false,
+                'multi_org' => false,
+                'queued_exports' => false,
+                'approvals' => false,
+                'features_map' => [],
+                'features' => [],
+                'description' => '',
+            ];
+
+            $basePriceKobo = (int) ($fallback['price_kobo'] ?? 0);
+            $newPriceKobo = (int) ($override['price_kobo'] ?? $basePriceKobo);
+            $annualPriceKobo = $newPriceKobo !== $basePriceKobo
+                ? $newPriceKobo * 10
+                : (int) ($fallback['annual_price_kobo'] ?? ($newPriceKobo * 10));
+
+            $merged[$planKey] = array_merge($fallback, [
+                'id' => $planKey,
+                'plan_key' => $planKey,
+                'name' => (string) ($override['name'] ?? $fallback['name']),
+                'price_kobo' => $newPriceKobo,
+                'annual_price_kobo' => $annualPriceKobo,
+                'monthly_invoices_limit' => $override['monthly_invoices_limit'],
+                'team_members_limit' => $override['team_members_limit'],
+                'is_active' => (bool) ($override['is_active'] ?? true),
+                'features' => (is_array($override['features'] ?? null) && $override['features'] !== [])
+                    ? array_values($override['features'])
+                    : ($fallback['features'] ?? []),
+            ]);
+
+            if (is_array($override['modules'] ?? null) && $override['modules'] !== []) {
+                $merged[$planKey]['modules'] = array_values($override['modules']);
+            }
+        }
+
+        return $merged;
+    }
+
+    /**
+     * Publicly visible active plans ordered by monthly price ascending.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function publicPlans(): array
+    {
+        $active = [];
+        foreach ($this->plans() as $planKey => $plan) {
+            if (($plan['is_active'] ?? true) === false) {
+                continue;
+            }
+            $plan['id'] = (string) ($plan['id'] ?? $planKey);
+            $plan['plan_key'] = (string) ($plan['plan_key'] ?? $planKey);
+            $plan['is_popular'] = $plan['plan_key'] === 'business';
+            $active[] = $plan;
+        }
+
+        usort($active, static fn (array $a, array $b): int => ((int) ($a['price_kobo'] ?? 0)) <=> ((int) ($b['price_kobo'] ?? 0)));
+
+        return array_values($active);
+    }
+
+    public function forgetPlansCache(): void
+    {
+        Cache::forget(self::PLANS_CACHE_KEY);
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function baseConfigPlans(): array
     {
         $configured = config('billing.plans');
         if (! is_array($configured) || $configured === []) {
@@ -94,10 +198,46 @@ class EntitlementService
                 continue;
             }
             $fallback = self::PLANS[$id] ?? [];
-            $merged[$id] = array_merge($fallback, $plan);
+            $merged[$id] = array_merge($fallback, $plan, ['is_active' => true]);
         }
 
         return $merged !== [] ? $merged : self::PLANS;
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function loadPlatformPlanOverrides(): array
+    {
+        try {
+            return Cache::remember(self::PLANS_CACHE_KEY, 300, static function (): array {
+                if (! Schema::hasTable('platform_plans')) {
+                    return [];
+                }
+
+                $rows = PlatformPlan::query()->orderBy('price_kobo')->get();
+                $map = [];
+                foreach ($rows as $row) {
+                    $key = (string) $row->plan_key;
+                    if ($key === '') {
+                        continue;
+                    }
+                    $map[$key] = [
+                        'name' => $row->name,
+                        'price_kobo' => (int) $row->price_kobo,
+                        'monthly_invoices_limit' => $row->monthly_invoices_limit !== null ? (int) $row->monthly_invoices_limit : null,
+                        'team_members_limit' => $row->team_members_limit !== null ? (int) $row->team_members_limit : null,
+                        'modules' => is_array($row->modules) ? $row->modules : null,
+                        'features' => is_array($row->features) ? $row->features : null,
+                        'is_active' => (bool) $row->is_active,
+                    ];
+                }
+
+                return $map;
+            });
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     public function normalizePlanId(string $planId): string
@@ -119,8 +259,23 @@ class EntitlementService
         return $plans[$this->normalizePlanId($planId)] ?? null;
     }
 
+    public function isOnActiveTrial(Business $business): bool
+    {
+        $owner = $business->owner;
+        $businessStatus = $business->subscription_status ?? 'active';
+        $ownerStatus = $owner?->subscription_status ?? 'active';
+        $trialEndsAt = $business->trial_ends_at;
+
+        if ($trialEndsAt !== null) {
+            return now()->lte($trialEndsAt)
+                && ! in_array($businessStatus, ['expired', 'inactive'], true);
+        }
+
+        return $businessStatus === 'trialing' || $ownerStatus === 'trialing';
+    }
+
     /**
-     * Resolve the effective active plan ID, accounting for expired grace periods and cancelled renewals.
+     * Resolve the effective active plan ID, accounting for active trials, expired grace periods, and cancelled renewals.
      */
     public function resolveEffectivePlanId(Business $business): string
     {
@@ -133,8 +288,10 @@ class EntitlementService
             return 'starter';
         }
 
+        $isActiveTrial = $this->isOnActiveTrial($business);
+
         if ($planId === 'starter') {
-            return 'starter';
+            return $isActiveTrial ? 'business' : 'starter';
         }
 
         $status = ($owner?->subscription_status ?? $business->subscription_status) ?? 'active';
@@ -142,6 +299,10 @@ class EntitlementService
         $renewsAt = $owner?->plan_renews_at ?? $business->plan_renews_at;
         $rawPending = $owner?->pending_downgrade_plan ?? $business->pending_downgrade_plan;
         $pendingDowngrade = $rawPending !== null ? $this->normalizePlanId($rawPending) : null;
+
+        if (($status === 'trialing' || $business->subscription_status === 'trialing') && ! $isActiveTrial) {
+            return 'starter';
+        }
 
         if ($status === 'grace_period' && $graceEndsAt !== null && now()->gt($graceEndsAt)) {
             return 'starter';
@@ -379,6 +540,11 @@ class EntitlementService
         return (bool) ($this->planFor($business)['whatsapp_sms_chasers'] ?? false);
     }
 
+    public function canUseApprovals(Business $business): bool
+    {
+        return $this->canUseFeature($business, 'approvals');
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -398,6 +564,8 @@ class EntitlementService
         return [
             'plan' => $plan,
             'subscription_status' => $subscriptionStatus,
+            'is_on_trial' => $this->isOnActiveTrial($business),
+            'trial_ends_at' => $business->trial_ends_at?->toIso8601String(),
             'in_grace_period' => $inGracePeriod,
             'grace_ends_at' => $graceEndsAt?->toIso8601String(),
             'plan_started_at' => $business->plan_started_at?->toIso8601String(),

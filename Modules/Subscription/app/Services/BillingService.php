@@ -42,6 +42,8 @@ class BillingService
      */
     public function overview(Business $business): array
     {
+        $business = $this->verifyAction->reconcileRecentPending($business);
+
         return [
             'plans' => array_values($this->entitlements->plans()),
             'usage' => $this->entitlements->usageSummary($business),

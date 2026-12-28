@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Workspace\Actions\ManageExportJobsAction;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -53,7 +54,7 @@ class ExportJobController extends Controller
             ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             : 'text/csv; charset=UTF-8';
 
-        $filename = $exportJob->filename ?: "tynbook-{$exportJob->resource}.{$exportJob->format}";
+        $filename = $exportJob->filename ?: PlatformBrand::slug()."-{$exportJob->resource}.{$exportJob->format}";
 
         return Storage::disk('local')->download($exportJob->file_path, $filename, [
             'Content-Type' => $contentType,

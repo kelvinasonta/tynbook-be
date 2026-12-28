@@ -61,6 +61,56 @@ class CheckoutSubscriptionAction
             ]);
         }
 
+        $currentPlan = $this->entitlements->resolveEffectivePlanId($business);
+        $currentStatus = (string) ($business->owner?->subscription_status ?? $business->subscription_status ?? 'active');
+        $renewsAt = $business->owner?->plan_renews_at ?? $business->plan_renews_at;
+        $notYetExpired = $renewsAt !== null && $renewsAt->gt(now());
+
+        if ($currentPlan === $planId && $notYetExpired) {
+            if ($currentStatus === 'cancelled') {
+                $stateAttributes = [
+                    'subscription_status' => 'active',
+                    'cancelled_at' => null,
+                    'pending_downgrade_plan' => null,
+                    'grace_ends_at' => null,
+                ];
+
+                if ($business->owner) {
+                    $this->entitlements->applyOwnerSubscriptionState($business->owner, $stateAttributes, $business);
+                    $updatedBusiness = $business->fresh() ?? $business;
+                } else {
+                    $business->update($stateAttributes);
+                    $updatedBusiness = $business->fresh() ?? $business;
+                }
+
+                $this->audit->log($updatedBusiness, $actor, 'subscription.reactivated', $updatedBusiness, [
+                    'plan' => $planId,
+                    'plan_renews_at' => $renewsAt->toIso8601String(),
+                ], $ipAddress);
+
+                return response()->json([
+                    'mode' => 'reactivated',
+                    'business' => new BusinessResource($updatedBusiness),
+                    'usage' => $this->entitlements->usageSummary($updatedBusiness),
+                ]);
+            }
+
+            if ($currentStatus === 'active') {
+                $latestConfirmed = SubscriptionPayment::where('business_id', $business->id)
+                    ->where('status', SubscriptionPayment::STATUS_CONFIRMED)
+                    ->latest('id')
+                    ->first();
+                $isMonthlyToAnnualSwitch = $billingCycle === 'annual'
+                    && ($latestConfirmed === null || $latestConfirmed->billing_period !== 'annual');
+
+                if (! $isMonthlyToAnnualSwitch) {
+                    return response()->json([
+                        'message' => "Your {$planConfig['name']} plan is already active until {$renewsAt->format('d M Y')}.",
+                    ], 422);
+                }
+            }
+        }
+
         $amountKobo = $billingCycle === 'annual'
             ? (int) ($planConfig['annual_price_kobo'] ?? ($planConfig['price_kobo'] * 10))
             : (int) $planConfig['price_kobo'];
@@ -69,40 +119,9 @@ class CheckoutSubscriptionAction
         $gateway = $this->gateways->resolve($data->provider);
 
         if (! $gateway->isConfigured()) {
-            if (! app()->environment(['local', 'testing']) && ! config('billing.allow_sandbox', false)) {
-                return response()->json([
-                    'message' => "{$gateway->label()} payment credentials are not configured on the server.",
-                ], 503);
-            }
-
-            $subPayment = SubscriptionPayment::create([
-                'business_id' => $business->id,
-                'user_id' => $actor->id,
-                'plan' => $planId,
-                'billing_period' => $billingCycle,
-                'amount_kobo' => $amountKobo,
-                'reference' => $reference,
-                'provider' => 'sandbox',
-                'status' => SubscriptionPayment::STATUS_PENDING,
-                'metadata' => ['mode' => 'sandbox', 'billing_cycle' => $billingCycle, 'requested_provider' => $gateway->key()],
-            ]);
-
-            $updatedBusiness = $this->paystack->activateSubscriptionPayment($subPayment);
-
-            $this->audit->log($updatedBusiness, $actor, 'subscription.changed', $subPayment, [
-                'to' => $planId,
-                'billing_cycle' => $billingCycle,
-                'mode' => 'sandbox',
-                'reference' => $reference,
-            ], $ipAddress);
-
             return response()->json([
-                'mode' => 'sandbox',
-                'provider' => 'sandbox',
-                'business' => new BusinessResource($updatedBusiness),
-                'usage' => $this->entitlements->usageSummary($updatedBusiness),
-                'subscription_payment' => $subPayment->fresh(),
-            ]);
+                'message' => "{$gateway->label()} payment credentials are not configured on the server.",
+            ], 503);
         }
 
         $callbackBase = SecurityHelpers::resolveTrustedFrontendUrl($data->callback_url);

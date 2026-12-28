@@ -3,8 +3,8 @@
 namespace Modules\Workspace\Actions;
 
 use Illuminate\Support\Facades\Schema;
-use Modules\Shared\Models\Tenant\CompanyDocument;
-use Modules\Shared\Models\Tenant\Expense;
+use Modules\Documents\Models\CompanyDocument;
+use Modules\Finance\Models\Expense;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Modules\Workspace\Models\Business;
 

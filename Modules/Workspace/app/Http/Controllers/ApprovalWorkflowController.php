@@ -7,9 +7,11 @@ use Modules\Workspace\Actions\InitiateApprovalAction;
 use Modules\Workspace\Actions\UpdateApprovalPolicyAction;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
+use Modules\Subscription\Services\EntitlementService;
 use Modules\Workspace\Http\Requests\DecideApprovalRequest;
 use Modules\Workspace\Http\Requests\InitiateApprovalRequest;
 use Modules\Workspace\Http\Requests\UpdateApprovalPolicyRequest;
+use Modules\Workspace\Models\Business;
 use Modules\Workspace\Services\ApprovalWorkflowService;
 use Modules\Workspace\Services\ApprovalService;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +23,7 @@ class ApprovalWorkflowController extends Controller
 
     public function __construct(
         private readonly ApprovalService $approvalService,
+        private readonly EntitlementService $entitlements,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -32,7 +35,12 @@ class ApprovalWorkflowController extends Controller
             'quotes.view',
             'payments.view',
             'settings.manage',
+            'expenses.approve',
+            'invoices.approve',
+            'quotes.approve',
+            'payments.approve',
         ]);
+        $this->ensureApprovalsEntitled($business);
 
         return response()->json(
             $this->approvalService->listOverview(
@@ -52,6 +60,11 @@ class ApprovalWorkflowController extends Controller
     ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeAnyPermission($request, $business, ['settings.manage', 'team.manage']);
+        $this->ensureApprovalsEntitled($business);
+
+        if ($actionKey === 'purchase_order.issue') {
+            $this->authorizeModule($business, 'inventory');
+        }
 
         $policy = $action->execute($business, $request->user(), $actionKey, $request->validated(), $request->ip());
 
@@ -85,6 +98,7 @@ class ApprovalWorkflowController extends Controller
         };
 
         $this->authorizeAnyPermission($request, $business, $requiredPermissions);
+        $this->ensureApprovalsEntitled($business);
 
         if ($validated['subject_type'] === 'purchase_order') {
             $this->authorizeModule($business, 'inventory');
@@ -104,9 +118,19 @@ class ApprovalWorkflowController extends Controller
     ): JsonResponse {
         $business = $this->business($request);
         $this->roleInBusiness($request, $business);
+        $this->ensureApprovalsEntitled($business);
 
         $enriched = $action->execute($business, $request->user(), $id, $request->validated(), $request->ip());
 
         return response()->json(['approval' => $enriched]);
+    }
+
+    private function ensureApprovalsEntitled(Business $business): void
+    {
+        abort_if(
+            ! $this->entitlements->canUseApprovals($business),
+            402,
+            'Multi-stage Approval Workflows require the Business or Enterprise plan (or an active trial).'
+        );
     }
 }

@@ -28,7 +28,7 @@ class BillingController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $business = $this->business($request);
+        $business = $this->business($request, true);
         $this->authorizePermission($request, $business, 'billing.view');
 
         return response()->json($this->billing->overview($business));
@@ -36,7 +36,7 @@ class BillingController extends Controller
 
     public function checkout(CheckoutBillingRequest $request): JsonResponse
     {
-        $business = $this->business($request);
+        $business = $this->business($request, true);
         $this->authorizePermission($request, $business, 'billing.manage');
 
         return $this->billing->checkout(
@@ -49,7 +49,7 @@ class BillingController extends Controller
 
     public function verify(VerifyBillingRequest $request): JsonResponse
     {
-        $business = $this->business($request);
+        $business = $this->business($request, true);
         $this->authorizePermission($request, $business, 'billing.manage');
 
         return $this->billing->verify(
@@ -101,7 +101,7 @@ class BillingController extends Controller
 
     public function auditLogs(Request $request): JsonResponse
     {
-        $business = $this->business($request);
+        $business = $this->business($request, true);
         $this->authorizeAnyPermission($request, $business, ['team.view', 'settings.view']);
 
         return response()->json([

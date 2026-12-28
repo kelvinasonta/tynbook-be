@@ -2,6 +2,7 @@
 
 namespace Modules\Subscription\Providers;
 
+use Modules\Subscription\Console\Commands\EnforceSubscriptionExpirationsCommand;
 use Modules\Subscription\Console\Commands\NotifyTrialEndingCommand;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
@@ -25,6 +26,7 @@ class SubscriptionServiceProvider extends ModuleServiceProvider
      */
     protected array $commands = [
         NotifyTrialEndingCommand::class,
+        EnforceSubscriptionExpirationsCommand::class,
     ];
 
     /**

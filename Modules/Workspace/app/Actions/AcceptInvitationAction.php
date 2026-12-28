@@ -21,10 +21,15 @@ class AcceptInvitationAction
 
     /**
      * @param  array<string, mixed>  $validated
-     * @return array{token: string, user: User, business: Business, role: ?string, permissions: array<int, string>}
+     * @return array{token: ?string, user: User, business: Business, role: ?string, permissions: array<int, string>}
      */
-    public function execute(string $token, ?User $authUser, array $validated, ?string $ip): array
-    {
+    public function execute(
+        string $token,
+        ?User $authUser,
+        array $validated,
+        ?string $ip,
+        bool $issueToken = true,
+    ): array {
         $invitation = TeamInvitation::where('token', $token)->firstOrFail();
 
         if ($invitation->status !== TeamInvitation::STATUS_PENDING) {
@@ -133,7 +138,7 @@ class AcceptInvitationAction
             \Modules\Workspace\Events\TeamInvitationAcceptedEvent::dispatch($business, $invitation, $user, $notifyUser);
         }
 
-        $authToken = $user->createToken('spa-token')->plainTextToken;
+        $authToken = $issueToken ? $user->createToken('spa-token')->plainTextToken : null;
         $freshUser = $user->fresh();
         $freshBiz = $business->fresh();
 
