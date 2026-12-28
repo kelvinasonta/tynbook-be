@@ -22,6 +22,8 @@ class ResolveUuidInputs
         'quote_id' => 'invoices',
         'catalog_item_id' => 'catalog_items',
         'user_id' => 'users',
+        'assigned_to' => 'users',
+        'owner_id' => 'users',
         'assignee_id' => 'users',
         'reviewer_id' => 'users',
         'manager_id' => 'users',
@@ -52,6 +54,20 @@ class ResolveUuidInputs
      */
     private function resolveArray(array $data): array
     {
+        if (
+            ($data['entity_type'] ?? null) === 'customer'
+            && isset($data['entity_id'])
+            && is_string($data['entity_id'])
+        ) {
+            $trimmedEntity = trim($data['entity_id']);
+            if ($trimmedEntity !== '' && (Str::isUuid($trimmedEntity) || Str::isUlid($trimmedEntity))) {
+                $customerId = DB::table('customers')->where('uuid', $trimmedEntity)->value('id');
+                if ($customerId !== null) {
+                    $data['entity_id'] = (int) $customerId;
+                }
+            }
+        }
+
         foreach ($data as $key => $value) {
             if (is_array($value)) {
                 $data[$key] = $this->resolveArray($value);

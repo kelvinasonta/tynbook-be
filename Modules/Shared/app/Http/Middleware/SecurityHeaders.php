@@ -17,6 +17,9 @@ class SecurityHeaders
         $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+        if ($request->isSecure()) {
+            $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+        }
 
         $contentType = strtolower((string) $response->headers->get('Content-Type', ''));
         if (str_contains($contentType, 'application/json')) {
@@ -24,6 +27,8 @@ class SecurityHeaders
                 'Content-Security-Policy',
                 "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
             );
+        } elseif (str_contains($contentType, 'image/svg+xml')) {
+            $response->headers->set('Content-Security-Policy', 'sandbox');
         } else {
             $response->headers->set(
                 'Content-Security-Policy',

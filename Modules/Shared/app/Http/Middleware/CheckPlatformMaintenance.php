@@ -2,6 +2,7 @@
 
 namespace Modules\Shared\Http\Middleware;
 
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Workspace\Models\PlatformSetting;
 use Closure;
 use Illuminate\Http\Request;
@@ -19,6 +20,8 @@ class CheckPlatformMaintenance
             || $request->is('api/auth/logout')
             || $request->is('api/auth/me')
             || $request->is('api/public/cms*')
+            || $request->is('api/public/blog*')
+            || $request->is('api/public/team*')
             || $request->is('api/webhooks/*')
         ) {
             return $next($request);
@@ -36,8 +39,10 @@ class CheckPlatformMaintenance
             $isActiveSuperAdmin = $user !== null && (bool) $user->is_super_admin && ! (bool) $user->is_suspended;
 
             if ($enabled && ! $isActiveSuperAdmin) {
+                $brandName = PlatformBrand::name();
+
                 return response()->json([
-                    'message' => (string) ($setting->value['message'] ?? 'TynBook Business OS is undergoing scheduled maintenance. Please try again shortly.'),
+                    'message' => (string) ($setting->value['message'] ?? "{$brandName} Business OS is undergoing scheduled maintenance. Please try again shortly."),
                     'maintenance_mode' => true,
                 ], 503);
             }

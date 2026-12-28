@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 
 trait ResolvesBusiness
 {
-    protected function business(Request $request): Business
+    protected function business(Request $request, bool $allowPlanLocked = false): Business
     {
         /** @var User $user */
         $user = $request->user();
@@ -44,7 +44,7 @@ trait ResolvesBusiness
 
             abort_if($business->status === 'suspended', 403, 'This organization has been suspended by platform administration.');
             abort_if($business->status === 'archived', 403, 'This organization has been archived.');
-            abort_if($business->status === 'plan_locked', 402, 'This organization is locked under your current plan. Upgrade to Enterprise to regain access.');
+            abort_if(! $allowPlanLocked && $business->status === 'plan_locked', 402, 'This organization is locked under your current plan. Upgrade to Enterprise to regain access.');
 
             return app(TenantDatabaseManager::class)->ensureProvisioned($business);
         }
@@ -60,7 +60,7 @@ trait ResolvesBusiness
         abort_if(! $user->belongsToBusiness($business->id), 403, 'You do not have access to this organization.');
         abort_if($business->status === 'suspended', 403, 'This organization has been suspended by platform administration.');
         abort_if($business->status === 'archived', 403, 'This organization has been archived.');
-        abort_if($business->status === 'plan_locked', 402, 'This organization is locked under your current plan. Upgrade to Enterprise to regain access.');
+        abort_if(! $allowPlanLocked && $business->status === 'plan_locked', 402, 'This organization is locked under your current plan. Upgrade to Enterprise to regain access.');
 
         return app(TenantDatabaseManager::class)->ensureProvisioned($business);
     }
@@ -170,7 +170,7 @@ trait ResolvesBusiness
             ->all();
     }
 
-    protected function perPage(Request $request, int $default = 15, int $max = 100): int
+    protected function perPage(Request $request, int $default = 10, int $max = 100): int
     {
         return min($max, max(1, (int) $request->integer('per_page', $default)));
     }
