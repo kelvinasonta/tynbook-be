@@ -3,9 +3,9 @@
 namespace Tests\Feature;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
-use Modules\Shared\Models\Tenant\Supplier;
-use Modules\Shared\Models\Tenant\Warehouse;
+use Modules\Inventory\Models\PurchaseOrder;
+use Modules\Inventory\Models\Supplier;
+use Modules\Inventory\Models\Warehouse;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\Tenancy\TenantDatabaseManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -237,5 +237,74 @@ class BillsAndPayablesTest extends TestCase
         $this->postJson("/api/finance/expenses/{$billId}/decide", ['decision' => 'approved'])
             ->assertOk()
             ->assertJsonPath('expense.status', 'approved');
+    }
+
+    public function test_decide_expense_enforces_active_multi_stage_policy_and_maker_checker(): void
+    {
+        [$owner, $business] = $this->registerWorkspace('policy-owner@example.com', 'Policy Bills Co');
+
+        $finance = User::factory()->create([
+            'email' => 'policy-finance@example.com',
+            'email_verified_at' => now(),
+        ]);
+        $business->users()->attach($finance->id, [
+            'role' => 'finance',
+            'status' => 'active',
+        ]);
+
+        // Configure 2-stage expense.approve policy (Stage 1: finance -> Stage 2: owner)
+        Sanctum::actingAs($owner);
+        $this->withHeader('X-Organization-Id', $business->uuid);
+        $this->putJson('/api/approvals/policies/expense.approve', [
+            'is_active' => true,
+            'min_amount_kobo' => 0,
+            'require_maker_checker' => true,
+            'solo_fallback_enabled' => true,
+            'min_approvers_for_dual_control' => 2,
+            'stages' => [
+                ['order' => 1, 'label' => 'Finance Check', 'role_slugs' => ['finance'], 'user_id' => null],
+                ['order' => 2, 'label' => 'Owner Authorization', 'role_slugs' => ['owner'], 'user_id' => null],
+            ],
+        ])->assertOk();
+
+        // Owner submits expense; cannot bypass approval by marking paid early or approving Stage 1 (requires finance)
+        $expRes = $this->postJson('/api/finance/expenses', [
+            'entry_type' => 'expense',
+            'title' => 'Server Rack Upgrade',
+            'category' => 'operations',
+            'amount_kobo' => 2500000,
+            'expense_date' => '2026-12-26',
+            'submit_for_approval' => true,
+            'mark_paid' => true,
+        ])->assertCreated();
+
+        $expenseId = (int) $expRes->json('expense.id');
+        $this->assertSame('pending_approval', $expRes->json('expense.status'));
+
+        // Cannot jump directly to paid before approval completes
+        $this->postJson("/api/finance/expenses/{$expenseId}/decide", ['decision' => 'paid'])
+            ->assertStatus(409);
+
+        // Owner cannot skip Stage 1 (finance)
+        $this->postJson("/api/finance/expenses/{$expenseId}/decide", ['decision' => 'approved'])
+            ->assertForbidden();
+
+        // Finance completes Stage 1 -> still pending_approval waiting for Stage 2
+        Sanctum::actingAs($finance);
+        $this->withHeader('X-Organization-Id', $business->uuid);
+        $this->postJson("/api/finance/expenses/{$expenseId}/decide", ['decision' => 'approved'])
+            ->assertOk()
+            ->assertJsonPath('expense.status', 'pending_approval');
+
+        // Owner completes Stage 2 -> finalized to approved, then can mark paid
+        Sanctum::actingAs($owner);
+        $this->withHeader('X-Organization-Id', $business->uuid);
+        $this->postJson("/api/finance/expenses/{$expenseId}/decide", ['decision' => 'approved'])
+            ->assertOk()
+            ->assertJsonPath('expense.status', 'approved');
+
+        $this->postJson("/api/finance/expenses/{$expenseId}/decide", ['decision' => 'paid'])
+            ->assertOk()
+            ->assertJsonPath('expense.status', 'paid');
     }
 }

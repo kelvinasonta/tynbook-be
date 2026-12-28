@@ -7,7 +7,7 @@ use Modules\Notifications\Events\InAppNotificationCreated;
 use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
 use Modules\Payments\Models\Payment;
-use Modules\Shared\Models\Tenant\Task;
+use Modules\Operations\Models\Task;
 use Modules\Auth\Models\User;
 use Modules\Subscription\Services\EntitlementService;
 use Modules\Workspace\Services\RoleService;
@@ -510,7 +510,7 @@ class BusinessOsAndSuperAdminTest extends TestCase
             ->assertJsonPath('storage.limit_bytes', 1_073_741_824);
 
         // Simulate Starter workspace already at 1 GB - 10 bytes
-        \Modules\Shared\Models\Tenant\CompanyDocument::create([
+        \Modules\Documents\Models\CompanyDocument::create([
             'title' => 'Large Historical Archive',
             'folder' => 'compliance',
             'original_name' => 'large.pdf',

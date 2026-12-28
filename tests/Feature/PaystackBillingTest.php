@@ -70,22 +70,24 @@ class PaystackBillingTest extends TestCase
         ], $raw);
     }
 
-    public function test_sandbox_vs_configured_paystack_rejects_direct_paid_subscribe(): void
+    public function test_unconfigured_and_configured_paystack_reject_direct_paid_subscribe(): void
     {
-        // Unconfigured (sandbox) mode allows direct subscribe
+        // Unconfigured gateway blocks direct paid subscribe (503) and checkout (503)
         config(['services.paystack.secret_key' => '']);
-        [$sandboxOwner, $sandboxBiz] = $this->setupWorkspace('starter');
-        Sanctum::actingAs($sandboxOwner);
+        [$unconfiguredOwner, $unconfiguredBiz] = $this->setupWorkspace('starter');
+        Sanctum::actingAs($unconfiguredOwner);
 
         $this->getJson('/api/billing')
             ->assertOk()
             ->assertJsonPath('paystack_configured', false);
 
         $this->postJson('/api/billing/subscribe', ['plan' => 'growth'])
-            ->assertOk()
-            ->assertJsonPath('business.plan', 'business');
+            ->assertStatus(503);
 
-        $this->assertSame('business', $sandboxBiz->fresh()->plan);
+        $this->postJson('/api/billing/checkout', ['plan' => 'growth'])
+            ->assertStatus(503);
+
+        $this->assertSame('starter', $unconfiguredBiz->fresh()->plan);
 
         // Configured Paystack mode rejects direct paid subscribe (422)
         $this->configurePaystack('sk_test_mock');
@@ -475,22 +477,98 @@ class PaystackBillingTest extends TestCase
 
     public function test_annual_billing_cycle_charges_annual_price_and_sets_one_year_renewal(): void
     {
-        config(['services.paystack.secret_key' => '']);
+        $this->configurePaystack('sk_test_mock');
+
+        Http::fake([
+            'https://api.paystack.co/transaction/initialize' => Http::response([
+                'status' => true,
+                'message' => 'Authorization URL created',
+                'data' => [
+                    'authorization_url' => 'https://checkout.paystack.com/mock_annual_123',
+                    'access_code' => 'acc_annual_123',
+                    'reference' => 'CNG-SUB-IGNORED',
+                ],
+            ], 200),
+            'https://api.paystack.co/transaction/verify/*' => Http::response([
+                'status' => true,
+                'message' => 'Verification successful',
+                'data' => [
+                    'status' => 'success',
+                    'amount' => 15_000_000,
+                    'customer' => ['customer_code' => 'CUS_annual_01'],
+                    'subscription_code' => 'SUB_annual_01',
+                    'email_token' => 'etok_annual_01',
+                ],
+            ], 200),
+        ]);
+
         [$owner, $business] = $this->setupWorkspace('starter');
         Sanctum::actingAs($owner);
 
-        $res = $this->postJson('/api/billing/checkout', [
+        $checkoutRes = $this->postJson('/api/billing/checkout', [
             'plan' => 'business',
             'billing_cycle' => 'annual',
+        ])->assertCreated()
+            ->assertJsonPath('mode', 'paystack');
+
+        $reference = $checkoutRes->json('reference');
+
+        $verifyRes = $this->postJson('/api/billing/verify', [
+            'reference' => $reference,
         ])->assertOk();
 
-        $res->assertJsonPath('mode', 'sandbox')
-            ->assertJsonPath('business.plan', 'business')
-            ->assertJsonPath('subscription_payment.billing_period', 'annual')
-            ->assertJsonPath('subscription_payment.amount_kobo', 15_000_000);
+        $verifyRes->assertJsonPath('status', 'confirmed')
+            ->assertJsonPath('business.plan', 'business');
+
+        $payment = SubscriptionPayment::where('reference', $reference)->firstOrFail();
+        $this->assertSame('annual', $payment->billing_period);
+        $this->assertSame(15_000_000, $payment->amount_kobo);
 
         $renewsAt = $business->fresh()->plan_renews_at;
         $this->assertNotNull($renewsAt);
         $this->assertTrue($renewsAt->gt(now()->addMonths(11)));
+    }
+
+    public function test_billing_overview_auto_reconciles_recent_pending_checkout_payment(): void
+    {
+        $this->configurePaystack('sk_test_mock');
+
+        Http::fake([
+            'https://api.paystack.co/transaction/verify/CNG-SUB-RECON-01' => Http::response([
+                'status' => true,
+                'message' => 'Verification successful',
+                'data' => [
+                    'status' => 'success',
+                    'amount' => 1_500_000,
+                    'currency' => 'NGN',
+                    'customer' => ['customer_code' => 'CUS_recon_01'],
+                    'subscription_code' => 'SUB_recon_01',
+                    'email_token' => 'etok_recon_01',
+                ],
+            ], 200),
+        ]);
+
+        [$owner, $business] = $this->setupWorkspace('starter');
+        Sanctum::actingAs($owner);
+
+        $payment = SubscriptionPayment::create([
+            'business_id' => $business->id,
+            'user_id' => $owner->id,
+            'plan' => 'business',
+            'billing_period' => 'monthly',
+            'amount_kobo' => 1_500_000,
+            'reference' => 'CNG-SUB-RECON-01',
+            'provider' => 'paystack',
+            'authorization_url' => 'https://checkout.paystack.com/recon_01',
+            'status' => SubscriptionPayment::STATUS_PENDING,
+        ]);
+
+        $this->getJson('/api/billing')
+            ->assertOk()
+            ->assertJsonPath('usage.plan.id', 'business')
+            ->assertJsonPath('subscription_payments.0.status', 'confirmed');
+
+        $this->assertSame('business', $business->fresh()->plan);
+        $this->assertSame(SubscriptionPayment::STATUS_CONFIRMED, $payment->fresh()->status);
     }
 }

@@ -340,10 +340,11 @@ class CollectNgTest extends TestCase
             'role' => 'finance',
         ])->assertStatus(402);
 
-        // Upgrade to Growth unlocks team invites
-        $this->postJson('/api/billing/subscribe', ['plan' => 'growth'])
-            ->assertOk()
-            ->assertJsonPath('business.plan', 'business');
+        // Upgrade to Business unlocks team invites
+        app(\Modules\Subscription\Services\EntitlementService::class)->applyOwnerSubscriptionState($user, [
+            'plan' => 'business',
+            'plan_expires_at' => now()->addMonth(),
+        ], $business);
 
         $this->postJson('/api/team/invite', [
             'name' => 'Finance Staff',

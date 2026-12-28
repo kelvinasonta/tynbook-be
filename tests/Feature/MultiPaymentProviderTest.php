@@ -192,7 +192,7 @@ class MultiPaymentProviderTest extends TestCase
             ],
         ], [
             'verif-hash' => 'flw_hash_secret_123',
-        ])->assertOk()->assertJsonPath('status', 'processed');
+        ])->assertOk()->assertJsonPath('status', 'queued');
 
         $this->assertSame('business', $business->fresh()->plan);
 
@@ -233,7 +233,9 @@ class MultiPaymentProviderTest extends TestCase
             ],
         ], [
             'verif-hash' => 'flw_hash_secret_123',
-        ])->assertStatus(422);
+        ])->assertOk()->assertJsonPath('status', 'queued');
+
+        $this->assertDatabaseMissing('payments', ['reference' => 'SUB-TAMPERED-001']);
 
         // Stale Bachs t=...,v1=... signature (> 300s old) -> 401
         $body = json_encode([

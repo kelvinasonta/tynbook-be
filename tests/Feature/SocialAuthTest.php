@@ -190,6 +190,7 @@ class SocialAuthTest extends TestCase
     public function test_mobile_app_redirect_returns_exchange_code_to_custom_scheme(): void
     {
         config()->set([
+            'app.frontend_url' => 'http://localhost:5173',
             'services.google.client_id' => 'google-client-id',
             'services.google.client_secret' => 'google-secret',
             'services.google.redirect' => 'http://localhost:8000/api/auth/oauth/google/callback',
