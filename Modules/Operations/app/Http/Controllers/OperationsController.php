@@ -155,7 +155,7 @@ class OperationsController extends Controller
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.manage');
 
-        $project = \Modules\Shared\Models\Tenant\Project::findOrFail($projectId);
+        $project = \Modules\Operations\Models\Project::findOrFail($projectId);
         $project->delete();
 
         return response()->json(['message' => 'Project deleted.']);
@@ -205,7 +205,7 @@ class OperationsController extends Controller
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.edit');
 
-        $task = \Modules\Shared\Models\Tenant\Task::findOrFail($taskId);
+        $task = \Modules\Operations\Models\Task::findOrFail($taskId);
         $task->delete();
 
         return response()->json(['message' => 'Task deleted.']);

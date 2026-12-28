@@ -3,7 +3,7 @@
 namespace Modules\Documents\Actions;
 
 use Modules\Auth\Models\User;
-use Modules\Shared\Models\Tenant\CompanyDocument;
+use Modules\Documents\Models\CompanyDocument;
 use Modules\Shared\Support\SecurityHelpers;
 
 class ListCompanyDocumentsAction

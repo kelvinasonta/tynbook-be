@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\Storage;
 use Modules\Auth\Models\User;
 use Modules\Finance\Data\ExpenseAttachmentData;
 use Modules\Finance\Data\FinancePayloadData;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\RecurringBill;
+use Modules\Finance\Models\Expense;
+use Modules\Finance\Models\RecurringBill;
 use Modules\Workspace\Models\Business;
 
 class ManageFinanceRecordsAction

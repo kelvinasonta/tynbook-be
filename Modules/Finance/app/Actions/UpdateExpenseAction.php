@@ -4,11 +4,11 @@ namespace Modules\Finance\Actions;
 
 use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
-use Modules\Shared\Models\Tenant\ApprovalRequest;
-use Modules\Shared\Models\Tenant\Department;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\Project;
-use Modules\Shared\Models\Tenant\Supplier;
+use Modules\Workspace\Models\ApprovalRequest;
+use Modules\Operations\Models\Department;
+use Modules\Finance\Models\Expense;
+use Modules\Operations\Models\Project;
+use Modules\Inventory\Models\Supplier;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ApprovalWorkflowService;
 use Modules\Shared\Services\AuditLogger;

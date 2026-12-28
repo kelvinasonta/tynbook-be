@@ -2,18 +2,21 @@
 
 namespace Modules\Finance\Http\Controllers;
 
+use Modules\Finance\Actions\ConvertExpenseToInvoiceAction;
+use Modules\Finance\Actions\ConvertPoToBillAction;
 use Modules\Finance\Actions\CreateExpenseAction;
 use Modules\Finance\Actions\CreateVirtualAccountAction;
 use Modules\Finance\Actions\DecideExpenseAction;
 use Modules\Finance\Actions\DeleteExpenseAction;
+use Modules\Finance\Actions\ExpenseAttachmentAction;
 use Modules\Finance\Actions\ManageFinanceRecordsAction;
 use Modules\Finance\Actions\ReconcileTransactionAction;
 use Modules\Finance\Actions\RecordBankTransactionAction;
 use Modules\Finance\Actions\RecordIncomeAction;
+use Modules\Finance\Actions\RunRecurringBillAction;
 use Modules\Finance\Actions\UpdateExpenseAction;
 use Modules\Finance\Data\ExpenseAttachmentData;
 use Modules\Finance\Data\FinancePayloadData;
-use Modules\Invoicing\Actions\CreateInvoiceAction;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Finance\Http\Requests\DecideExpenseRequest;
@@ -26,18 +29,11 @@ use Modules\Finance\Http\Requests\StoreVirtualAccountRequest;
 use Modules\Finance\Http\Requests\UpdateExpenseRequest;
 use Modules\Finance\Http\Requests\UpdateRecurringBillRequest;
 use Modules\Finance\Http\Requests\UploadExpenseAttachmentRequest;
-use Modules\Customers\Models\Customer;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
-use Modules\Shared\Models\Tenant\RecurringBill;
 use Modules\Subscription\Services\EntitlementService;
 use Modules\Finance\Services\FinanceOsService;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FinanceOsController extends Controller
@@ -90,24 +86,14 @@ class FinanceOsController extends Controller
         );
     }
 
-    private function resolveExpense(string|int $expenseId): Expense
+    private function resolveExpense(string|int $expenseId): \Modules\Finance\Models\Expense
     {
-        $raw = trim((string) $expenseId);
-        if (Str::isUuid($raw) || Str::isUlid($raw)) {
-            return Expense::where('uuid', $raw)->firstOrFail();
-        }
-
-        return Expense::findOrFail((int) $raw);
+        return $this->financeOs->findExpenseOrFail($expenseId);
     }
 
-    private function resolveRecurringBill(string|int $billId): RecurringBill
+    private function resolveRecurringBill(string|int $billId): \Modules\Finance\Models\RecurringBill
     {
-        $raw = trim((string) $billId);
-        if (Str::isUuid($raw) || Str::isUlid($raw)) {
-            return RecurringBill::where('uuid', $raw)->firstOrFail();
-        }
-
-        return RecurringBill::findOrFail((int) $raw);
+        return $this->financeOs->findRecurringBillOrFail($billId);
     }
 
     public function decideExpense(DecideExpenseRequest $request, string|int $expenseId, DecideExpenseAction $action): JsonResponse
@@ -163,109 +149,49 @@ class FinanceOsController extends Controller
         return response()->json(['expense' => $expense]);
     }
 
-    public function downloadExpenseAttachment(Request $request, string|int $expenseId): StreamedResponse
-    {
+    public function downloadExpenseAttachment(
+        Request $request,
+        string|int $expenseId,
+        ExpenseAttachmentAction $action,
+    ): StreamedResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.view');
 
-        $expense = $this->resolveExpense($expenseId);
-        abort_if(
-            $expense->status === Expense::STATUS_DRAFT && (int) $expense->created_by !== (int) $request->user()->id,
-            403,
-            'This draft belongs to another team member.'
-        );
-        $expectedPrefix = "tenants/{$business->id}/expense-attachments/";
-        abort_if(
-            ! $expense->attachment_path
-            || ! str_starts_with($expense->attachment_path, $expectedPrefix)
-            || ! Storage::disk((string) config('filesystems.private_disk', 's3'))->exists($expense->attachment_path),
-            404,
-            'Attachment not found.'
-        );
-
-        $downloadName = str_replace(['"', "\r", "\n", '\\', '/'], '_', $expense->attachment_name ?: "{$expense->expense_number}.pdf");
-
-        return Storage::disk((string) config('filesystems.private_disk', 's3'))->download(
-            $expense->attachment_path,
-            $downloadName,
-            ['X-Content-Type-Options' => 'nosniff']
-        );
+        return $action->download($business, $request->user(), $this->resolveExpense($expenseId));
     }
 
-    public function deleteExpenseAttachment(Request $request, string|int $expenseId): JsonResponse
-    {
+    public function deleteExpenseAttachment(
+        Request $request,
+        string|int $expenseId,
+        ExpenseAttachmentAction $action,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.edit');
 
-        $expense = $this->resolveExpense($expenseId);
-        abort_if(
-            $expense->status === Expense::STATUS_DRAFT && (int) $expense->created_by !== (int) $request->user()->id,
-            403,
-            'This draft belongs to another team member.'
-        );
-        abort_if(
-            in_array($expense->status, [Expense::STATUS_PAID, Expense::STATUS_REJECTED], true),
-            422,
-            'Cannot modify attachments on a paid or rejected record.'
-        );
-        if ($expense->attachment_path && Storage::disk((string) config('filesystems.private_disk', 's3'))->exists($expense->attachment_path)) {
-            Storage::disk((string) config('filesystems.private_disk', 's3'))->delete($expense->attachment_path);
-        }
+        $expense = $action->delete($request->user(), $this->resolveExpense($expenseId));
 
-        $expense->update([
-            'attachment_path' => null,
-            'attachment_name' => null,
-        ]);
-
-        return response()->json(['expense' => $expense->fresh()]);
+        return response()->json(['expense' => $expense]);
     }
 
-    public function convertPoToBill(Request $request, int $poId, CreateExpenseAction $action): JsonResponse
+    public function convertPoToBill(Request $request, int $poId, ConvertPoToBillAction $action): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.create');
 
-        $po = PurchaseOrder::with('supplier')->findOrFail($poId);
-        abort_if($po->expense_id !== null, 422, 'This purchase order is already linked to a bill.');
-        abort_if($po->total_kobo < 1, 422, 'Purchase order total must be greater than ₦0.');
-
-        $orderDate = $po->order_date?->toDateString() ?? now()->toDateString();
-        $termsDays = (int) ($po->supplier?->payment_terms_days ?? 14);
-        $dueDate = Carbon::parse($orderDate)->addDays($termsDays)->toDateString();
-
-        $created = $action->execute($business, $request->user(), [
-            'entry_type' => 'bill',
-            'title' => "Purchase Order {$po->po_number}",
-            'category' => 'Suppliers & Inventory',
-            'vendor_name' => $po->supplier?->name,
-            'supplier_id' => $po->supplier_id,
-            'amount_kobo' => $po->total_kobo,
-            'tax_kobo' => 0,
-            'wht_kobo' => 0,
-            'wht_rate_bps' => 0,
-            'expense_date' => $orderDate,
-            'due_date' => $dueDate,
-            'payment_method' => 'bank_transfer',
-            'reference' => $po->po_number,
-            'notes' => $po->notes ?: "Converted from Purchase Order {$po->po_number}",
-        ], $request->ip());
-
-        $po->update(['expense_id' => $created['expense']->id]);
-
-        return response()->json([
-            'expense' => $created['expense'],
-            'purchase_order' => $po->fresh(['supplier', 'warehouse']),
-        ], 201);
+        return response()->json(
+            $action->execute($business, $request->user(), $poId, $request->ip()),
+            201
+        );
     }
 
     public function convertExpenseToInvoice(
         Request $request,
         int $expenseId,
-        CreateInvoiceAction $invoiceAction,
-        \Modules\Subscription\Services\EntitlementService $entitlements,
+        ConvertExpenseToInvoiceAction $action,
+        EntitlementService $entitlements,
     ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
@@ -279,48 +205,12 @@ class FinanceOsController extends Controller
             ], 402);
         }
 
-        $expense = Expense::findOrFail($expenseId);
-        abort_if(! $expense->is_billable || ! $expense->customer_id, 422, 'Only billable expenses linked to a customer can be converted to an invoice.');
-        abort_if($expense->billed_invoice_id !== null, 422, 'This expense has already been converted to an invoice.');
-
-        $customer = Customer::where('business_id', $business->id)->findOrFail($expense->customer_id);
-        $issueDate = now()->toDateString();
-        $dueDate = now()->addDays(14)->toDateString();
-
-        $result = $invoiceAction->execute(
-            $business,
-            $customer,
-            $request->user(),
-            [
-                'issue_date' => $issueDate,
-                'due_date' => $dueDate,
-                'notes' => "Reimbursable expense {$expense->expense_number}: {$expense->title}",
-                'items' => [
-                    [
-                        'description' => $expense->title,
-                        'quantity' => 1,
-                        'unit_price_kobo' => $expense->amount_kobo,
-                        'tax_treatment' => $expense->tax_kobo > 0 ? 'taxable' : 'exempt',
-                    ],
-                ],
-            ],
-            false,
-            $request->ip(),
-        );
-
+        $result = $action->execute($business, $request->user(), $expenseId, $request->ip());
         if ($result instanceof JsonResponse) {
             return $result;
         }
 
-        $invoiceId = $result['invoice']['id'] ?? null;
-        if ($invoiceId) {
-            $expense->update(['billed_invoice_id' => $invoiceId]);
-        }
-
-        return response()->json([
-            'expense' => $expense->fresh(),
-            'invoice' => $result['invoice'] ?? null,
-        ], 201);
+        return response()->json($result, 201);
     }
 
     public function listIncome(Request $request): JsonResponse
@@ -434,8 +324,17 @@ class FinanceOsController extends Controller
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.view');
 
+        $perPage = min(100, max(1, (int) $request->integer('per_page', 25)));
+        $paginator = RecurringBill::orderByDesc('id')->paginate($perPage);
+
         return response()->json([
-            'recurring_bills' => RecurringBill::orderByDesc('id')->get(),
+            'recurring_bills' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
         ]);
     }
 
@@ -490,7 +389,8 @@ class FinanceOsController extends Controller
     public function toggleRecurringBill(
         Request $request,
         string|int $billId,
-        \Modules\Subscription\Services\EntitlementService $entitlements,
+        EntitlementService $entitlements,
+        RunRecurringBillAction $action,
     ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
@@ -502,17 +402,16 @@ class FinanceOsController extends Controller
             ], 402);
         }
 
-        $bill = $this->resolveRecurringBill($billId);
-        $bill->update(['is_active' => ! $bill->is_active]);
-
-        return response()->json(['recurring_bill' => $bill->fresh()]);
+        return response()->json([
+            'recurring_bill' => $action->toggle($this->resolveRecurringBill($billId)),
+        ]);
     }
 
     public function runRecurringBill(
         Request $request,
         string|int $billId,
-        CreateExpenseAction $action,
-        \Modules\Subscription\Services\EntitlementService $entitlements,
+        RunRecurringBillAction $action,
+        EntitlementService $entitlements,
     ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
@@ -524,56 +423,25 @@ class FinanceOsController extends Controller
             ], 402);
         }
 
-        $bill = $this->resolveRecurringBill($billId);
-        if (! $bill->is_active) {
-            return response()->json([
-                'message' => 'This recurring bill schedule is paused. Resume it before generating a bill.',
-            ], 422);
+        try {
+            $result = $action->run($business, $request->user(), $this->resolveRecurringBill($billId), $request->ip());
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        $runDate = now()->toDateString();
-
-        $created = $action->execute($business, $request->user(), [
-            'entry_type' => 'bill',
-            'title' => $bill->title,
-            'category' => $bill->category,
-            'vendor_name' => $bill->vendor_name,
-            'amount_kobo' => $bill->amount_kobo,
-            'tax_kobo' => $bill->tax_kobo,
-            'wht_kobo' => $bill->wht_kobo,
-            'wht_rate_bps' => $bill->wht_rate_bps,
-            'expense_date' => $runDate,
-            'due_date' => $bill->next_run_date?->toDateString() ?? $runDate,
-            'notes' => $bill->notes,
-        ], $request->ip());
-
-        $nextDate = Carbon::parse($bill->next_run_date ?? now());
-        $nextDate = match ($bill->frequency) {
-            'weekly' => $nextDate->addWeek(),
-            'quarterly' => $nextDate->addMonths(3),
-            'yearly' => $nextDate->addYear(),
-            default => $nextDate->addMonth(),
-        };
-
-        $bill->update([
-            'last_run_at' => now(),
-            'next_run_date' => $nextDate->toDateString(),
-        ]);
-
-        return response()->json([
-            'recurring_bill' => $bill->fresh(),
-            'bill' => $created['expense'] ?? null,
-        ]);
+        return response()->json($result);
     }
 
-    public function deleteRecurringBill(Request $request, string|int $billId): JsonResponse
-    {
+    public function deleteRecurringBill(
+        Request $request,
+        string|int $billId,
+        RunRecurringBillAction $action,
+    ): JsonResponse {
         $business = $this->business($request);
         $this->authorizeModule($business, 'finance');
         $this->authorizePermission($request, $business, 'expenses.delete');
 
-        $bill = $this->resolveRecurringBill($billId);
-        $bill->delete();
+        $action->delete($this->resolveRecurringBill($billId));
 
         return response()->json(['deleted' => true]);
     }

@@ -3,9 +3,9 @@
 namespace Modules\Inventory\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\InventoryLot;
-use Modules\Shared\Models\Tenant\StockMovement;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\InventoryLot;
+use Modules\Inventory\Models\StockMovement;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Notifications\Services\InAppNotificationService;

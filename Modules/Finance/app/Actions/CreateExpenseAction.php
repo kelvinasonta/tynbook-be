@@ -4,11 +4,11 @@ namespace Modules\Finance\Actions;
 
 use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
-use Modules\Shared\Models\Tenant\ApprovalRequest;
-use Modules\Shared\Models\Tenant\Department;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\Project;
-use Modules\Shared\Models\Tenant\Supplier;
+use Modules\Workspace\Models\ApprovalRequest;
+use Modules\Operations\Models\Department;
+use Modules\Finance\Models\Expense;
+use Modules\Operations\Models\Project;
+use Modules\Inventory\Models\Supplier;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ApprovalWorkflowService;
 use Modules\Shared\Services\AuditLogger;
@@ -63,7 +63,8 @@ class CreateExpenseAction
         $approvalRequest = null;
 
         /** @var Expense $expense */
-        $expense = DB::connection('tenant')->transaction(function () use (
+        $expense = DB::transaction(fn (): Expense => DB::connection('tenant')->transaction(function () use (
+            $business,
             $validated,
             $actor,
             $entryType,
@@ -72,6 +73,8 @@ class CreateExpenseAction
             $activeExpensePolicy,
             &$approvalRequest
         ): Expense {
+            // Lock parent business row to serialize sequence numbering across concurrent requests.
+            Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
             $prefix = $entryType === 'bill' ? 'BIL' : 'EXP';
             $expenseNumber = $this->financeOs->nextSequenceNumber($prefix, Expense::class, 'expense_number');
             $now = now();
@@ -118,7 +121,7 @@ class CreateExpenseAction
             }
 
             return $created;
-        });
+        }));
 
         if ($submitForApproval && $activeExpensePolicy) {
             $gate = $this->approvalWorkflows->evaluateGate(

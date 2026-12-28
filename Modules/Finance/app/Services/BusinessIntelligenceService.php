@@ -6,14 +6,14 @@ use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
 use Modules\Invoicing\Models\Invoice;
 use Modules\Payments\Models\Payment;
-use Modules\Shared\Models\Tenant\Deal;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\IncomeEntry;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\Lead;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
-use Modules\Shared\Models\Tenant\SalesOrder;
-use Modules\Shared\Models\Tenant\Task;
+use Modules\Crm\Models\Deal;
+use Modules\Finance\Models\Expense;
+use Modules\Finance\Models\IncomeEntry;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Crm\Models\Lead;
+use Modules\Inventory\Models\PurchaseOrder;
+use Modules\Crm\Models\SalesOrder;
+use Modules\Operations\Models\Task;
 use Modules\Workspace\Services\ModuleManager;
 use Carbon\Carbon;
 
@@ -39,22 +39,17 @@ class BusinessIntelligenceService
         $fromDateTime = Carbon::parse($fromDate)->startOfDay();
         $toDateTime = Carbon::parse($toDate)->endOfDay();
 
-        // 1. Profit & Loss (integer kobo math)
-        $periodInvoices = Invoice::where('business_id', $business->id)
+        // 1. Profit & Loss (integer kobo math via SQL aggregates)
+        $billedExpr = 'CASE WHEN (net_payable_kobo + COALESCE(late_fee_kobo, 0) - COALESCE(early_discount_kobo, 0)) > 0 THEN (net_payable_kobo + COALESCE(late_fee_kobo, 0) - COALESCE(early_discount_kobo, 0)) ELSE 0 END';
+
+        $invoicedBilledKobo = (int) Invoice::where('business_id', $business->id)
             ->where('document_type', Invoice::DOC_INVOICE)
             ->whereNotIn('status', [Invoice::STATUS_DRAFT, Invoice::STATUS_VOID])
             ->whereBetween('issue_date', [$fromDate, $toDate])
-            ->get(['id', 'customer_id', 'issue_date', 'net_payable_kobo', 'late_fee_kobo', 'early_discount_kobo']);
+            ->selectRaw("COALESCE(SUM({$billedExpr}), 0) as total_billed_kobo")
+            ->value('total_billed_kobo');
 
-        $invoicedBilledKobo = 0;
-        foreach ($periodInvoices as $inv) {
-            $invoicedBilledKobo += max(
-                0,
-                (int) $inv->net_payable_kobo + (int) $inv->late_fee_kobo - (int) $inv->early_discount_kobo
-            );
-        }
-
-        $periodPayments = Payment::where('business_id', $business->id)
+        $paymentsCollectedKobo = (int) Payment::where('business_id', $business->id)
             ->where('status', Payment::STATUS_CONFIRMED)
             ->where(function ($q) use ($fromDateTime, $toDateTime): void {
                 $q->whereBetween('paid_at', [$fromDateTime, $toDateTime])
@@ -63,32 +58,17 @@ class BusinessIntelligenceService
                             ->whereBetween('created_at', [$fromDateTime, $toDateTime]);
                     });
             })
-            ->get(['id', 'customer_id', 'amount_kobo', 'paid_at', 'created_at']);
+            ->sum('amount_kobo');
 
-        $paymentsCollectedKobo = 0;
-        foreach ($periodPayments as $payment) {
-            $paymentsCollectedKobo += (int) $payment->amount_kobo;
-        }
-
-        $periodIncomeEntries = IncomeEntry::where('status', '!=', 'void')
+        $extraIncomeKobo = (int) IncomeEntry::where('status', '!=', 'void')
             ->whereBetween('received_date', [$fromDate, $toDate])
-            ->get(['id', 'customer_id', 'amount_kobo', 'received_date']);
-
-        $extraIncomeKobo = 0;
-        foreach ($periodIncomeEntries as $income) {
-            $extraIncomeKobo += (int) $income->amount_kobo;
-        }
+            ->sum('amount_kobo');
 
         $cashCollectedKobo = $paymentsCollectedKobo + $extraIncomeKobo;
 
-        $periodExpenses = Expense::whereIn('status', [Expense::STATUS_APPROVED, Expense::STATUS_PAID])
+        $operatingExpensesKobo = (int) Expense::whereIn('status', [Expense::STATUS_APPROVED, Expense::STATUS_PAID])
             ->whereBetween('expense_date', [$fromDate, $toDate])
-            ->get(['id', 'amount_kobo', 'expense_date']);
-
-        $operatingExpensesKobo = 0;
-        foreach ($periodExpenses as $exp) {
-            $operatingExpensesKobo += (int) $exp->amount_kobo;
-        }
+            ->sum('amount_kobo');
 
         $netCashProfitKobo = $cashCollectedKobo - $operatingExpensesKobo;
         $netAccrualProfitKobo = $invoicedBilledKobo - $operatingExpensesKobo;
@@ -101,28 +81,23 @@ class BusinessIntelligenceService
             ? round(($netCashProfitKobo / $cashCollectedKobo) * 100, 1)
             : 0.0;
 
-        // 2. AR vs AP Summary
+        // 2. AR vs AP Summary (SQL aggregate)
         $today = now()->startOfDay();
-        $openInvoices = Invoice::where('business_id', $business->id)
+        $todayStr = $today->toDateString();
+        $effectiveExpr = 'CASE WHEN (net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0) - COALESCE(credit_note_total_kobo, 0)) > 0 THEN (net_payable_kobo - COALESCE(early_discount_kobo, 0) + COALESCE(late_fee_kobo, 0) - COALESCE(credit_note_total_kobo, 0)) ELSE 0 END';
+        $balExpr = "CASE WHEN ({$effectiveExpr}) > paid_kobo THEN ({$effectiveExpr}) - paid_kobo ELSE 0 END";
+
+        $arAgg = Invoice::where('business_id', $business->id)
             ->where('document_type', Invoice::DOC_INVOICE)
             ->whereIn('status', [Invoice::STATUS_SENT, Invoice::STATUS_PARTIAL, Invoice::STATUS_OVERDUE])
-            ->get();
+            ->selectRaw("COALESCE(SUM(CASE WHEN ({$balExpr}) > 0 THEN 1 ELSE 0 END), 0) as open_invoices_count")
+            ->selectRaw("COALESCE(SUM({$balExpr}), 0) as open_receivables_kobo")
+            ->selectRaw("COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND DATE(due_date) < ? THEN ({$balExpr}) ELSE 0 END), 0) as overdue_receivables_kobo", [$todayStr])
+            ->first();
 
-        $openReceivablesKobo = 0;
-        $overdueReceivablesKobo = 0;
-        $openInvoicesCount = 0;
-
-        foreach ($openInvoices as $openInv) {
-            $balance = (int) $openInv->balance_kobo;
-            if ($balance <= 0) {
-                continue;
-            }
-            $openInvoicesCount++;
-            $openReceivablesKobo += $balance;
-            if ($openInv->due_date && $openInv->due_date->lt($today)) {
-                $overdueReceivablesKobo += $balance;
-            }
-        }
+        $openInvoicesCount = (int) ($arAgg->open_invoices_count ?? 0);
+        $openReceivablesKobo = (int) ($arAgg->open_receivables_kobo ?? 0);
+        $overdueReceivablesKobo = (int) ($arAgg->overdue_receivables_kobo ?? 0);
 
         $pendingExpensePayablesKobo = (int) Expense::whereIn('status', [
             Expense::STATUS_PENDING,
@@ -163,47 +138,76 @@ class BusinessIntelligenceService
             $cursor->addMonth();
         }
 
-        foreach ($periodInvoices as $inv) {
-            if (! $inv->issue_date) {
-                continue;
-            }
-            $key = $inv->issue_date->format('Y-m');
+        $invMonthExpr = $this->monthKeyExpr(Invoice::query()->getConnection()->getDriverName(), 'issue_date');
+        $invoiceMonthly = Invoice::where('business_id', $business->id)
+            ->where('document_type', Invoice::DOC_INVOICE)
+            ->whereNotIn('status', [Invoice::STATUS_DRAFT, Invoice::STATUS_VOID])
+            ->whereNotNull('issue_date')
+            ->whereBetween('issue_date', [$fromDate, $toDate])
+            ->selectRaw("{$invMonthExpr} as month_key")
+            ->selectRaw("COALESCE(SUM({$billedExpr}), 0) as total_kobo")
+            ->groupByRaw($invMonthExpr)
+            ->get();
+
+        foreach ($invoiceMonthly as $row) {
+            $key = (string) $row->month_key;
             if (isset($monthlyMap[$key])) {
-                $monthlyMap[$key]['invoiced_billed_kobo'] += max(
-                    0,
-                    (int) $inv->net_payable_kobo + (int) $inv->late_fee_kobo - (int) $inv->early_discount_kobo
-                );
+                $monthlyMap[$key]['invoiced_billed_kobo'] += (int) $row->total_kobo;
             }
         }
 
-        foreach ($periodPayments as $payment) {
-            $dt = $payment->paid_at ?? $payment->created_at;
-            if (! $dt) {
-                continue;
-            }
-            $key = $dt->format('Y-m');
+        $payDriver = Payment::query()->getConnection()->getDriverName();
+        $payMonthExpr = $this->monthKeyExpr($payDriver, 'COALESCE(paid_at, created_at)');
+        $paymentMonthly = Payment::where('business_id', $business->id)
+            ->where('status', Payment::STATUS_CONFIRMED)
+            ->where(function ($q) use ($fromDateTime, $toDateTime): void {
+                $q->whereBetween('paid_at', [$fromDateTime, $toDateTime])
+                    ->orWhere(function ($sub) use ($fromDateTime, $toDateTime): void {
+                        $sub->whereNull('paid_at')
+                            ->whereBetween('created_at', [$fromDateTime, $toDateTime]);
+                    });
+            })
+            ->selectRaw("{$payMonthExpr} as month_key")
+            ->selectRaw('COALESCE(SUM(amount_kobo), 0) as total_kobo')
+            ->groupByRaw($payMonthExpr)
+            ->get();
+
+        foreach ($paymentMonthly as $row) {
+            $key = (string) $row->month_key;
             if (isset($monthlyMap[$key])) {
-                $monthlyMap[$key]['revenue_collected_kobo'] += (int) $payment->amount_kobo;
+                $monthlyMap[$key]['revenue_collected_kobo'] += (int) $row->total_kobo;
             }
         }
 
-        foreach ($periodIncomeEntries as $income) {
-            if (! $income->received_date) {
-                continue;
-            }
-            $key = $income->received_date->format('Y-m');
+        $incMonthExpr = $this->monthKeyExpr(IncomeEntry::query()->getConnection()->getDriverName(), 'received_date');
+        $incomeMonthly = IncomeEntry::where('status', '!=', 'void')
+            ->whereNotNull('received_date')
+            ->whereBetween('received_date', [$fromDate, $toDate])
+            ->selectRaw("{$incMonthExpr} as month_key")
+            ->selectRaw('COALESCE(SUM(amount_kobo), 0) as total_kobo')
+            ->groupByRaw($incMonthExpr)
+            ->get();
+
+        foreach ($incomeMonthly as $row) {
+            $key = (string) $row->month_key;
             if (isset($monthlyMap[$key])) {
-                $monthlyMap[$key]['revenue_collected_kobo'] += (int) $income->amount_kobo;
+                $monthlyMap[$key]['revenue_collected_kobo'] += (int) $row->total_kobo;
             }
         }
 
-        foreach ($periodExpenses as $exp) {
-            if (! $exp->expense_date) {
-                continue;
-            }
-            $key = $exp->expense_date->format('Y-m');
+        $expMonthExpr = $this->monthKeyExpr(Expense::query()->getConnection()->getDriverName(), 'expense_date');
+        $expenseMonthly = Expense::whereIn('status', [Expense::STATUS_APPROVED, Expense::STATUS_PAID])
+            ->whereNotNull('expense_date')
+            ->whereBetween('expense_date', [$fromDate, $toDate])
+            ->selectRaw("{$expMonthExpr} as month_key")
+            ->selectRaw('COALESCE(SUM(amount_kobo), 0) as total_kobo')
+            ->groupByRaw($expMonthExpr)
+            ->get();
+
+        foreach ($expenseMonthly as $row) {
+            $key = (string) $row->month_key;
             if (isset($monthlyMap[$key])) {
-                $monthlyMap[$key]['expenses_kobo'] += (int) $exp->amount_kobo;
+                $monthlyMap[$key]['expenses_kobo'] += (int) $row->total_kobo;
             }
         }
 
@@ -211,34 +215,48 @@ class BusinessIntelligenceService
             $monthlyMap[$key]['net_cashflow_kobo'] = $row['revenue_collected_kobo'] - $row['expenses_kobo'];
         }
 
-        // 4. Top 5 Customer Performance by collected & billed value
+        // 4. Top 5 Customer Performance by collected & billed value (SQL groupBy)
         $customerStats = [];
 
-        foreach ($periodInvoices as $inv) {
-            $cid = (int) $inv->customer_id;
-            if ($cid <= 0) {
-                continue;
-            }
-            if (! isset($customerStats[$cid])) {
-                $customerStats[$cid] = [
-                    'customer_id' => $cid,
-                    'billed_kobo' => 0,
-                    'collected_kobo' => 0,
-                    'invoices_count' => 0,
-                ];
-            }
-            $customerStats[$cid]['billed_kobo'] += max(
-                0,
-                (int) $inv->net_payable_kobo + (int) $inv->late_fee_kobo - (int) $inv->early_discount_kobo
-            );
-            $customerStats[$cid]['invoices_count']++;
+        $invByCustomer = Invoice::where('business_id', $business->id)
+            ->where('document_type', Invoice::DOC_INVOICE)
+            ->whereNotIn('status', [Invoice::STATUS_DRAFT, Invoice::STATUS_VOID])
+            ->whereBetween('issue_date', [$fromDate, $toDate])
+            ->whereNotNull('customer_id')
+            ->where('customer_id', '>', 0)
+            ->groupBy('customer_id')
+            ->selectRaw('customer_id')
+            ->selectRaw("COALESCE(SUM({$billedExpr}), 0) as billed_kobo")
+            ->selectRaw('COUNT(*) as invoices_count')
+            ->get();
+
+        foreach ($invByCustomer as $row) {
+            $cid = (int) $row->customer_id;
+            $customerStats[$cid] = [
+                'customer_id' => $cid,
+                'billed_kobo' => (int) $row->billed_kobo,
+                'collected_kobo' => 0,
+                'invoices_count' => (int) $row->invoices_count,
+            ];
         }
 
-        foreach ($periodPayments as $payment) {
-            $cid = (int) $payment->customer_id;
-            if ($cid <= 0) {
-                continue;
-            }
+        $payByCustomer = Payment::where('business_id', $business->id)
+            ->where('status', Payment::STATUS_CONFIRMED)
+            ->whereNotNull('customer_id')
+            ->where('customer_id', '>', 0)
+            ->where(function ($q) use ($fromDateTime, $toDateTime): void {
+                $q->whereBetween('paid_at', [$fromDateTime, $toDateTime])
+                    ->orWhere(function ($sub) use ($fromDateTime, $toDateTime): void {
+                        $sub->whereNull('paid_at')
+                            ->whereBetween('created_at', [$fromDateTime, $toDateTime]);
+                    });
+            })
+            ->groupBy('customer_id')
+            ->selectRaw('customer_id, COALESCE(SUM(amount_kobo), 0) as collected_kobo')
+            ->get();
+
+        foreach ($payByCustomer as $row) {
+            $cid = (int) $row->customer_id;
             if (! isset($customerStats[$cid])) {
                 $customerStats[$cid] = [
                     'customer_id' => $cid,
@@ -247,14 +265,19 @@ class BusinessIntelligenceService
                     'invoices_count' => 0,
                 ];
             }
-            $customerStats[$cid]['collected_kobo'] += (int) $payment->amount_kobo;
+            $customerStats[$cid]['collected_kobo'] += (int) $row->collected_kobo;
         }
 
-        foreach ($periodIncomeEntries as $income) {
-            $cid = (int) $income->customer_id;
-            if ($cid <= 0) {
-                continue;
-            }
+        $incByCustomer = IncomeEntry::where('status', '!=', 'void')
+            ->whereBetween('received_date', [$fromDate, $toDate])
+            ->whereNotNull('customer_id')
+            ->where('customer_id', '>', 0)
+            ->groupBy('customer_id')
+            ->selectRaw('customer_id, COALESCE(SUM(amount_kobo), 0) as collected_kobo')
+            ->get();
+
+        foreach ($incByCustomer as $row) {
+            $cid = (int) $row->customer_id;
             if (! isset($customerStats[$cid])) {
                 $customerStats[$cid] = [
                     'customer_id' => $cid,
@@ -263,7 +286,7 @@ class BusinessIntelligenceService
                     'invoices_count' => 0,
                 ];
             }
-            $customerStats[$cid]['collected_kobo'] += (int) $income->amount_kobo;
+            $customerStats[$cid]['collected_kobo'] += (int) $row->collected_kobo;
         }
 
         $statsList = array_values($customerStats);
@@ -308,16 +331,16 @@ class BusinessIntelligenceService
         if ($crmEnabled) {
             $activeLeadsCount = (int) Lead::whereNotIn('stage', ['converted', 'lost', 'disqualified'])->count();
 
-            $openDeals = Deal::whereNotIn('stage', ['won', 'lost', 'closed_won', 'closed_lost'])
-                ->get(['id', 'value_kobo', 'probability']);
+            $probExpr = 'CASE WHEN probability < 0 THEN 0 WHEN probability > 100 THEN 100 ELSE probability END';
+            $dealAgg = Deal::whereNotIn('stage', ['won', 'lost', 'closed_won', 'closed_lost'])
+                ->selectRaw('COUNT(*) as deals_count')
+                ->selectRaw('COALESCE(SUM(value_kobo), 0) as total_pipeline_kobo')
+                ->selectRaw("COALESCE(SUM(ROUND((value_kobo * {$probExpr}) / 100.0)), 0) as weighted_pipeline_kobo")
+                ->first();
 
-            $openDealsCount = $openDeals->count();
-            foreach ($openDeals as $deal) {
-                $val = (int) $deal->value_kobo;
-                $prob = max(0, min(100, (int) $deal->probability));
-                $totalDealPipelineKobo += $val;
-                $weightedDealValueKobo += (int) round(($val * $prob) / 100);
-            }
+            $openDealsCount = (int) ($dealAgg->deals_count ?? 0);
+            $totalDealPipelineKobo = (int) ($dealAgg->total_pipeline_kobo ?? 0);
+            $weightedDealValueKobo = (int) ($dealAgg->weighted_pipeline_kobo ?? 0);
         }
 
         $fulfilledOrdersCount = 0;
@@ -333,16 +356,13 @@ class BusinessIntelligenceService
         $lowStockCount = 0;
 
         if ($inventoryEnabled) {
-            $activeItems = InventoryItem::where('is_active', true)
-                ->get(['id', 'quantity_on_hand', 'reorder_level', 'unit_cost_kobo']);
+            $invAgg = InventoryItem::where('is_active', true)
+                ->selectRaw('COALESCE(SUM(ROUND(quantity_on_hand * unit_cost_kobo)), 0) as valuation_kobo')
+                ->selectRaw('COALESCE(SUM(CASE WHEN quantity_on_hand <= reorder_level THEN 1 ELSE 0 END), 0) as low_stock_count')
+                ->first();
 
-            foreach ($activeItems as $item) {
-                $qty = (float) $item->quantity_on_hand;
-                $inventoryValuationKobo += (int) round($qty * (int) $item->unit_cost_kobo);
-                if ($qty <= (float) $item->reorder_level) {
-                    $lowStockCount++;
-                }
-            }
+            $inventoryValuationKobo = (int) ($invAgg->valuation_kobo ?? 0);
+            $lowStockCount = (int) ($invAgg->low_stock_count ?? 0);
         }
 
         $openTasksCount = (int) Task::whereNotIn('status', ['done', 'completed', 'cancelled'])->count();
@@ -393,5 +413,14 @@ class BusinessIntelligenceService
                 'completed_tasks_count' => $completedTasksCount,
             ],
         ];
+    }
+
+    private function monthKeyExpr(string $driver, string $columnExpr): string
+    {
+        return match ($driver) {
+            'pgsql' => "to_char({$columnExpr}, 'YYYY-MM')",
+            'mysql', 'mariadb' => "DATE_FORMAT({$columnExpr}, '%Y-%m')",
+            default => "substr(CAST({$columnExpr} AS TEXT), 1, 7)",
+        };
     }
 }

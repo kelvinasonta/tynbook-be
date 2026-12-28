@@ -2,13 +2,14 @@
 
 namespace Modules\Inventory\Services;
 
-use Modules\Shared\Models\Tenant\InventoryBalance;
-use Modules\Shared\Models\Tenant\InventoryCostLayer;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\InventorySetting;
-use Modules\Shared\Models\Tenant\StockMovement;
+use Modules\Inventory\Models\InventoryBalance;
+use Modules\Inventory\Models\InventoryCostLayer;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\InventorySetting;
+use Modules\Inventory\Models\StockMovement;
+use Modules\Shared\Contracts\InventoryCostingContract;
 
-class InventoryCostingService
+class InventoryCostingService implements InventoryCostingContract
 {
     public function getSettings(): InventorySetting
     {
@@ -34,8 +35,11 @@ class InventoryCostingService
         return $this->getSettings()->default_costing_method ?: 'wac';
     }
 
-    public function getOrCreateBalance(InventoryItem $item, int $warehouseId, ?int $binId = null): InventoryBalance
+    public function getOrCreateBalance(mixed $item, int $warehouseId, ?int $binId = null): InventoryBalance
     {
+        if (! $item instanceof InventoryItem) {
+            throw new \InvalidArgumentException('Expected InventoryItem instance.');
+        }
         $query = InventoryBalance::query()
             ->where('inventory_item_id', $item->id)
             ->where('warehouse_id', $warehouseId);
@@ -183,7 +187,7 @@ class InventoryCostingService
      * @return array{balance: InventoryBalance, movement: StockMovement, unit_cost_kobo: int, total_cost_kobo: int}
      */
     public function recordOutbound(
-        InventoryItem $item,
+        mixed $item,
         int $warehouseId,
         float $qty,
         string $movementType,
@@ -197,6 +201,9 @@ class InventoryCostingService
         bool $releaseCommitted = false,
         bool $allowNegative = false,
     ): array {
+        if (! $item instanceof InventoryItem) {
+            throw new \InvalidArgumentException('Expected InventoryItem instance.');
+        }
         $qty = round($qty, 2);
         if ($qty <= 0) {
             throw new \InvalidArgumentException('Outbound quantity must be greater than zero.');

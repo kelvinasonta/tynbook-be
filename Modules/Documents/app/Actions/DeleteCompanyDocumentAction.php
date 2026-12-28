@@ -3,7 +3,7 @@
 namespace Modules\Documents\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\CompanyDocument;
+use Modules\Documents\Models\CompanyDocument;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Illuminate\Support\Facades\Storage;
@@ -21,6 +21,18 @@ class DeleteCompanyDocumentAction
         ?string $ipAddress = null,
     ): void {
         $document = CompanyDocument::findOrFail($documentId);
+        $meta = $this->deleteRecordAndFile($business, $document);
+
+        $this->audit->log($business, $actor, 'documents.deleted', null, $meta, $ipAddress);
+    }
+
+    /**
+     * Delete a single document's private storage object and database row.
+     *
+     * @return array{title: string, original_name: string, folder: string}
+     */
+    public function deleteRecordAndFile(Business $business, CompanyDocument $document): array
+    {
         $expectedPrefix = "tenants/{$business->id}/documents/";
 
         abort_if(
@@ -35,12 +47,12 @@ class DeleteCompanyDocumentAction
         }
 
         $meta = [
-            'title' => $document->title,
-            'original_name' => $document->original_name,
-            'folder' => $document->folder,
+            'title' => (string) $document->title,
+            'original_name' => (string) $document->original_name,
+            'folder' => (string) $document->folder,
         ];
         $document->delete();
 
-        $this->audit->log($business, $actor, 'documents.deleted', null, $meta, $ipAddress);
+        return $meta;
     }
 }

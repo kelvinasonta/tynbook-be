@@ -3,7 +3,7 @@
 namespace Modules\Operations\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\ApprovalRequest;
+use Modules\Workspace\Models\ApprovalRequest;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Notifications\Services\InAppNotificationService;

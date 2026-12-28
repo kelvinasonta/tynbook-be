@@ -3,8 +3,8 @@
 namespace Modules\Operations\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\Department;
-use Modules\Shared\Models\Tenant\EmployeeProfile;
+use Modules\Operations\Models\Department;
+use Modules\Operations\Models\EmployeeProfile;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Illuminate\Validation\ValidationException;

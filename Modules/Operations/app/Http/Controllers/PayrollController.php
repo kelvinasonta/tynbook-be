@@ -12,7 +12,8 @@ use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Operations\Services\OperationsService;
 use Modules\Operations\Services\PayrollService;
-use Modules\Shared\Models\Tenant\PayrollRun;
+use Modules\Operations\Models\PayrollRun;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Illuminate\Http\JsonResponse;
@@ -157,7 +158,7 @@ class PayrollController extends Controller
             $format = 'csv';
         }
         $safeRunNumber = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '-', (string) ($run->run_number ?: "run-{$run->id}")), '-');
-        $baseFilename = 'tynbook-payroll-'.strtolower($safeRunNumber).'-bank-schedule';
+        $baseFilename = PlatformBrand::slug().'-payroll-'.strtolower($safeRunNumber).'-bank-schedule';
 
         return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Bank Schedule', $format, function ($out) use ($run): void {
             fputcsv($out, [

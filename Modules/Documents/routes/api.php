@@ -17,6 +17,10 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
 
     Route::get('/documents', [DocumentVaultController::class, 'index']);
     Route::post('/documents', [DocumentVaultController::class, 'store'])->middleware('throttle:30,1');
+    Route::post('/documents/attach', [DocumentVaultController::class, 'attach']);
+    Route::get('/documents/export-all', [DocumentVaultController::class, 'exportAll'])->middleware('throttle:10,1');
+    Route::post('/documents/bulk-delete', [DocumentVaultController::class, 'bulkDestroy']);
+    Route::delete('/documents/empty', [DocumentVaultController::class, 'empty']);
     Route::get('/documents/{documentId}/download', [DocumentVaultController::class, 'download']);
     Route::delete('/documents/{documentId}', [DocumentVaultController::class, 'destroy']);
 

@@ -3,7 +3,7 @@
 namespace Modules\Finance\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\BankTransaction;
+use Modules\Finance\Models\BankTransaction;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 

@@ -5,18 +5,18 @@ namespace Modules\Inventory\Actions;
 use Illuminate\Database\Eloquent\Collection;
 use Modules\Inventory\Data\InventoryPayloadData;
 use Modules\Inventory\Services\InventoryCostingService;
-use Modules\Shared\Models\Tenant\DeliveryNote;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\InventoryLot;
-use Modules\Shared\Models\Tenant\InventorySerial;
-use Modules\Shared\Models\Tenant\InventorySetting;
-use Modules\Shared\Models\Tenant\InventoryUom;
-use Modules\Shared\Models\Tenant\InventoryUomConversion;
-use Modules\Shared\Models\Tenant\SalesReturn;
-use Modules\Shared\Models\Tenant\StockCount;
-use Modules\Shared\Models\Tenant\StockMovement;
-use Modules\Shared\Models\Tenant\StockTransfer;
-use Modules\Shared\Models\Tenant\WarehouseBin;
+use Modules\Inventory\Models\DeliveryNote;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\InventoryLot;
+use Modules\Inventory\Models\InventorySerial;
+use Modules\Inventory\Models\InventorySetting;
+use Modules\Inventory\Models\InventoryUom;
+use Modules\Inventory\Models\InventoryUomConversion;
+use Modules\Inventory\Models\SalesReturn;
+use Modules\Inventory\Models\StockCount;
+use Modules\Inventory\Models\StockMovement;
+use Modules\Inventory\Models\StockTransfer;
+use Modules\Inventory\Models\WarehouseBin;
 
 class QueryWmsAction
 {

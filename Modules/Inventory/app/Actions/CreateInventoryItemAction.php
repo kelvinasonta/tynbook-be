@@ -4,9 +4,9 @@ namespace Modules\Inventory\Actions;
 
 use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\CatalogItem;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\InventoryKitComponent;
-use Modules\Shared\Models\Tenant\Warehouse;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\InventoryKitComponent;
+use Modules\Inventory\Models\Warehouse;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Inventory\Services\InventoryCostingService;

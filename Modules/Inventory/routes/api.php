@@ -1,16 +1,9 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use Modules\Inventory\Http\Controllers\CatalogItemController;
 use Modules\Inventory\Http\Controllers\InventoryController;
 
 Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
-    // Products & Services Catalog
-    Route::get('/catalog-items', [CatalogItemController::class, 'index']);
-    Route::post('/catalog-items', [CatalogItemController::class, 'store']);
-    Route::put('/catalog-items/{catalogItem}', [CatalogItemController::class, 'update']);
-    Route::delete('/catalog-items/{catalogItem}', [CatalogItemController::class, 'destroy']);
-
     // Optional Inventory & Procurement
     Route::get('/inventory/overview', [InventoryController::class, 'overview']);
     Route::get('/inventory/warehouses', [InventoryController::class, 'listWarehouses']);

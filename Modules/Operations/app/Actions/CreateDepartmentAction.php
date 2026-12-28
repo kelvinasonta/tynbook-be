@@ -3,7 +3,7 @@
 namespace Modules\Operations\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\Department;
+use Modules\Operations\Models\Department;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Operations\Services\OperationsService;

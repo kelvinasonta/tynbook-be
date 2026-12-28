@@ -3,13 +3,13 @@
 namespace Modules\Inventory\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\GoodsReceipt;
-use Modules\Shared\Models\Tenant\GoodsReceiptItem;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\InventoryLot;
-use Modules\Shared\Models\Tenant\InventorySerial;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
+use Modules\Finance\Models\Expense;
+use Modules\Inventory\Models\GoodsReceipt;
+use Modules\Inventory\Models\GoodsReceiptItem;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\InventoryLot;
+use Modules\Inventory\Models\InventorySerial;
+use Modules\Inventory\Models\PurchaseOrder;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Notifications\Services\InAppNotificationService;

@@ -24,7 +24,14 @@ class StoreDocumentVaultRequest extends FormRequest
             'title' => ['nullable', 'string', 'max:180'],
             'folder' => ['nullable', 'string', 'max:64', 'regex:/^[a-zA-Z0-9_\-\s]+$/'],
             'entity_type' => ['nullable', 'string', 'max:48'],
-            'entity_id' => ['nullable', 'integer', 'min:1'],
+            'entity_id' => ['nullable', 'string', 'max:64'],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('entity_id') && $this->input('entity_id') !== null) {
+            $this->merge(['entity_id' => (string) $this->input('entity_id')]);
+        }
     }
 }

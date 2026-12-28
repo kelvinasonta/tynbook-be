@@ -3,10 +3,10 @@
 namespace Modules\Inventory\Services;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\StockTransfer;
-use Modules\Shared\Models\Tenant\StockTransferItem;
-use Modules\Shared\Models\Tenant\Warehouse;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\StockTransfer;
+use Modules\Inventory\Models\StockTransferItem;
+use Modules\Inventory\Models\Warehouse;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;

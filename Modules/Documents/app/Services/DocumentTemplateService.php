@@ -3,6 +3,7 @@
 namespace Modules\Documents\Services;
 
 use Modules\Shared\Services\Money;
+use Modules\Shared\Services\PlatformBrand;
 
 use Modules\Workspace\Models\Business;
 use Modules\Invoicing\Models\DocumentTemplate;
@@ -98,7 +99,7 @@ class DocumentTemplateService
                 'is_default' => false,
                 'header_text' => 'INVOICE',
                 'payment_instructions' => 'Settle via bank transfer or online link prior to due date.',
-                'footer_text' => 'Generated with TynBook.',
+                'footer_text' => 'Generated with '.PlatformBrand::name().'.',
             ],
             [
                 'name' => 'Professional Official Receipt',

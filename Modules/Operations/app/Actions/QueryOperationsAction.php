@@ -4,8 +4,8 @@ namespace Modules\Operations\Actions;
 
 use Illuminate\Database\Eloquent\Collection;
 use Modules\Operations\Data\OperationsPayloadData;
-use Modules\Shared\Models\Tenant\PayrollRun;
-use Modules\Shared\Models\Tenant\Project;
+use Modules\Operations\Models\PayrollRun;
+use Modules\Operations\Models\Project;
 
 class QueryOperationsAction
 {
