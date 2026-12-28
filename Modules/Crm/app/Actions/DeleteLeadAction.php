@@ -4,9 +4,9 @@ namespace Modules\Crm\Actions;
 
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
-use Modules\Shared\Models\Tenant\CrmActivity;
-use Modules\Shared\Models\Tenant\Deal;
-use Modules\Shared\Models\Tenant\Lead;
+use Modules\Crm\Models\CrmActivity;
+use Modules\Crm\Models\Deal;
+use Modules\Crm\Models\Lead;
 
 class DeleteLeadAction
 {

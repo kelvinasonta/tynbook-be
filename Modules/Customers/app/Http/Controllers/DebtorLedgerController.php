@@ -32,7 +32,7 @@ class DebtorLedgerController extends Controller
                 search: (string) $request->query('search', ''),
                 bucket: (string) $request->query('bucket', 'all'),
                 sort: (string) $request->query('sort', 'overdue_desc'),
-                perPage: $this->perPage($request, 15, 100),
+                perPage: $this->perPage($request, 10, 100),
                 page: (int) $request->integer('page', 1),
             ),
         );

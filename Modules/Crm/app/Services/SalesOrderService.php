@@ -4,6 +4,7 @@ namespace Modules\Crm\Services;
 
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Modules\Auth\Models\User;
+use Modules\Crm\Actions\CancelSalesOrderAction;
 use Modules\Crm\Actions\ConfirmSalesOrderAction;
 use Modules\Crm\Actions\ConvertSalesOrderToInvoiceAction;
 use Modules\Crm\Actions\CreateSalesOrderAction;
@@ -12,9 +13,9 @@ use Modules\Crm\Actions\QuerySalesOrdersAction;
 use Modules\Crm\Data\CrmPayloadData;
 use Modules\Crm\Data\SalesOrderFilterData;
 use Modules\Invoicing\Models\Invoice;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\SalesOrder;
-use Modules\Shared\Models\Tenant\SalesOrderItem;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Crm\Models\SalesOrder;
+use Modules\Crm\Models\SalesOrderItem;
 use Modules\Workspace\Models\Business;
 
 class SalesOrderService
@@ -44,6 +45,11 @@ class SalesOrderService
     public function confirm(Business $business, User $actor, int $id): SalesOrder
     {
         return app(ConfirmSalesOrderAction::class)->execute($business, $actor, $id);
+    }
+
+    public function cancel(Business $business, User $actor, int $id, ?string $ipAddress = null): SalesOrder
+    {
+        return app(CancelSalesOrderAction::class)->execute($business, $actor, $id, $ipAddress);
     }
 
     /**

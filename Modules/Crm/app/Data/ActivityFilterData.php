@@ -9,6 +9,7 @@ final readonly class ActivityFilterData
         public ?string $entityId = null,
         public ?string $activityType = null,
         public bool $pendingOnly = false,
+        public string $search = '',
         public int $perPage = 15,
     ) {}
 }

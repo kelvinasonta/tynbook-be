@@ -20,9 +20,9 @@ use Modules\Crm\Data\DealFilterData;
 use Modules\Crm\Data\LeadFilterData;
 use Modules\Customers\Models\Customer;
 use Modules\Notifications\Services\InAppNotificationService;
-use Modules\Shared\Models\Tenant\CrmActivity;
-use Modules\Shared\Models\Tenant\Deal;
-use Modules\Shared\Models\Tenant\Lead;
+use Modules\Crm\Models\CrmActivity;
+use Modules\Crm\Models\Deal;
+use Modules\Crm\Models\Lead;
 use Modules\Shared\Services\Money;
 use Modules\Workspace\Models\Business;
 use Modules\Workspace\Services\WorkflowEngineService;
@@ -43,9 +43,17 @@ class CrmService
         return $this->queries->overview();
     }
 
-    public function paginateLeads(LeadFilterData $filter): LengthAwarePaginator
+    public function paginateLeads(Business $business, LeadFilterData $filter): LengthAwarePaginator
     {
-        return $this->queries->paginateLeads($filter);
+        return $this->queries->paginateLeads($business, $filter);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function showLead(Business $business, int $leadId): array
+    {
+        return $this->queries->showLead($business, $leadId);
     }
 
     public function createLead(Business $business, User $actor, CrmPayloadData $data): Lead
@@ -76,6 +84,14 @@ class CrmService
         return $this->queries->paginateDeals($business, $filter);
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    public function showDeal(Business $business, int $dealId): array
+    {
+        return $this->queries->showDeal($business, $dealId);
+    }
+
     public function createDeal(Business $business, User $actor, CrmPayloadData $data): Deal
     {
         return app(CreateDealAction::class)->execute($business, $actor, $data->attributes);
@@ -91,9 +107,9 @@ class CrmService
         app(DeleteDealAction::class)->execute($dealId);
     }
 
-    public function paginateActivities(ActivityFilterData $filter): LengthAwarePaginator
+    public function paginateActivities(Business $business, ActivityFilterData $filter): LengthAwarePaginator
     {
-        return $this->queries->paginateActivities($filter);
+        return $this->queries->paginateActivities($business, $filter);
     }
 
     public function createActivity(Business $business, User $actor, CrmPayloadData $data): CrmActivity

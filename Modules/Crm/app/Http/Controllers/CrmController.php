@@ -43,7 +43,7 @@ class CrmController extends Controller
         $this->authorizeModule($business, 'crm');
         $this->authorizePermission($request, $business, 'crm.view');
 
-        $paginator = $this->crmService->paginateLeads(new LeadFilterData(
+        $paginator = $this->crmService->paginateLeads($business, new LeadFilterData(
             stage: is_string($request->query('stage')) ? $request->query('stage') : null,
             source: is_string($request->query('source')) ? $request->query('source') : null,
             assignedTo: is_scalar($request->query('assigned_to')) ? (string) $request->query('assigned_to') : null,
@@ -57,6 +57,15 @@ class CrmController extends Controller
             'leads' => $paginator->items(),
             'meta' => $this->paginationMeta($paginator),
         ]);
+    }
+
+    public function showLead(Request $request, int $leadId): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeModule($business, 'crm');
+        $this->authorizePermission($request, $business, 'crm.view');
+
+        return response()->json($this->crmService->showLead($business, $leadId));
     }
 
     public function storeLead(StoreLeadRequest $request): JsonResponse
@@ -152,6 +161,15 @@ class CrmController extends Controller
         ]);
     }
 
+    public function showDeal(Request $request, int $dealId): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeModule($business, 'crm');
+        $this->authorizePermission($request, $business, 'crm.view');
+
+        return response()->json($this->crmService->showDeal($business, $dealId));
+    }
+
     public function storeDeal(StoreDealRequest $request): JsonResponse
     {
         $business = $this->business($request);
@@ -200,11 +218,12 @@ class CrmController extends Controller
         $this->authorizeModule($business, 'crm');
         $this->authorizePermission($request, $business, 'crm.view');
 
-        $paginator = $this->crmService->paginateActivities(new ActivityFilterData(
+        $paginator = $this->crmService->paginateActivities($business, new ActivityFilterData(
             entityType: is_string($request->query('entity_type')) ? $request->query('entity_type') : null,
             entityId: is_scalar($request->query('entity_id')) ? (string) $request->query('entity_id') : null,
             activityType: is_string($request->query('activity_type')) ? $request->query('activity_type') : null,
             pendingOnly: $request->boolean('pending_only'),
+            search: (string) $request->query('search', ''),
             perPage: $this->perPage($request),
         ));
 

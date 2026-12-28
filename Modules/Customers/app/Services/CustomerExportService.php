@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -120,12 +121,11 @@ class CustomerExportService
             $columns = ['name', 'company_name', 'phone', 'email', 'address', 'outstanding_balance'];
         }
 
-        $customers = $this->queryCustomers($business, $segment, $sort, $limit);
         $headers = array_map(fn (string $col): string => self::AVAILABLE_COLUMNS[$col], $columns);
-        $rows = $customers->map(fn (Customer $c): array => $this->mapRow($c, $columns))->all();
+        $rows = $this->queryCustomers($business, $segment, $sort, $limit, $columns);
 
         $date = now()->format('Y-m-d');
-        $filename = "tynbook-customers-{$segment}-{$date}.{$format}";
+        $filename = PlatformBrand::slug()."-customers-{$segment}-{$date}.{$format}";
 
         return [
             'headers' => $headers,
@@ -160,9 +160,10 @@ class CustomerExportService
     }
 
     /**
-     * @return Collection<int, Customer>
+     * @param  list<string>  $columns
+     * @return list<list<string>>
      */
-    private function queryCustomers(Business $business, string $segment, string $sort, ?int $limit): Collection
+    private function queryCustomers(Business $business, string $segment, string $sort, ?int $limit, array $columns): array
     {
         $openStatuses = [Invoice::STATUS_SENT, Invoice::STATUS_PARTIAL, Invoice::STATUS_OVERDUE];
 
@@ -180,11 +181,19 @@ class CustomerExportService
             default => $query->orderByDesc('id'),
         };
 
-        if ($limit !== null) {
-            $query->limit($limit);
-        }
+        $rows = [];
+        $query->chunk(250, function ($chunk) use (&$rows, $limit, $columns): bool {
+            foreach ($chunk as $customer) {
+                $rows[] = $this->mapRow($customer, $columns);
+                if ($limit !== null && count($rows) >= $limit) {
+                    return false;
+                }
+            }
 
-        return $query->get();
+            return true;
+        });
+
+        return $rows;
     }
 
     /**

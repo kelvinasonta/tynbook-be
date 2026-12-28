@@ -3,8 +3,8 @@
 namespace Modules\Crm\Actions;
 
 use Illuminate\Support\Facades\DB;
-use Modules\Shared\Models\Tenant\CrmActivity;
-use Modules\Shared\Models\Tenant\Deal;
+use Modules\Crm\Models\CrmActivity;
+use Modules\Crm\Models\Deal;
 
 class DeleteDealAction
 {

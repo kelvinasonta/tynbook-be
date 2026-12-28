@@ -3,7 +3,7 @@
 namespace Modules\Crm\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\Lead;
+use Modules\Crm\Models\Lead;
 use Modules\Auth\Models\User;
 use Modules\Crm\Services\CrmService;
 use Modules\Notifications\Services\InAppNotificationService;

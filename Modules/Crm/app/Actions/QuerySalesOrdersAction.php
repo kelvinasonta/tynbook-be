@@ -6,9 +6,9 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Modules\Crm\Data\SalesOrderFilterData;
 use Modules\Customers\Models\Customer;
 use Modules\Invoicing\Models\Invoice;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\SalesOrder;
-use Modules\Shared\Models\Tenant\SalesOrderItem;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Crm\Models\SalesOrder;
+use Modules\Crm\Models\SalesOrderItem;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Workspace\Models\Business;
 
@@ -126,6 +126,7 @@ class QuerySalesOrdersAction
         $pattern = "SO-{$year}-%";
 
         $existingNumbers = SalesOrder::where('order_number', 'like', $pattern)
+            ->lockForUpdate()
             ->pluck('order_number');
 
         $maxSeq = 0;
