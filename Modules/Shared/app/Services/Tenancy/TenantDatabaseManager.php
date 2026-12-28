@@ -17,13 +17,13 @@ use Throwable;
 
 class TenantDatabaseManager
 {
-    private static ?Business $currentBusiness = null;
+    private ?Business $currentBusiness = null;
 
-    private static ?int $configuredBusinessId = null;
+    private ?int $configuredBusinessId = null;
 
-    private static ?string $configuredDriver = null;
+    private ?string $configuredDriver = null;
 
-    private static ?string $configuredTarget = null;
+    private ?string $configuredTarget = null;
 
     public function __construct(
         private readonly DatabaseManager $db,
@@ -31,16 +31,26 @@ class TenantDatabaseManager
 
     public static function currentBusiness(): ?Business
     {
-        return self::$currentBusiness;
+        return app(self::class)->getCurrentBusiness();
+    }
+
+    public function getCurrentBusiness(): ?Business
+    {
+        return $this->currentBusiness;
+    }
+
+    public function resetState(): void
+    {
+        $this->currentBusiness = null;
+        $this->configuredBusinessId = null;
+        $this->configuredDriver = null;
+        $this->configuredTarget = null;
+        $this->db->purge('tenant');
     }
 
     public static function resetTestingTenants(): void
     {
-        self::$currentBusiness = null;
-        self::$configuredBusinessId = null;
-        self::$configuredDriver = null;
-        self::$configuredTarget = null;
-        DB::purge('tenant');
+        app(self::class)->resetState();
 
         $dir = self::testingTenantsDir();
         if (File::isDirectory($dir)) {
@@ -66,6 +76,15 @@ class TenantDatabaseManager
             && preg_match('/^[a-z][a-z0-9_]{1,62}$/', $business->tenant_schema)
         ) {
             return $business->tenant_schema;
+        }
+
+        if ($business->exists) {
+            $persistedSchema = Business::whereKey($business->id)->value('tenant_schema');
+            if (is_string($persistedSchema) && $persistedSchema !== '' && preg_match('/^[a-z][a-z0-9_]{1,62}$/', $persistedSchema)) {
+                $business->forceFill(['tenant_schema' => $persistedSchema]);
+
+                return $persistedSchema;
+            }
         }
 
         $slug = Str::slug((string) $business->name, '_');
@@ -127,13 +146,13 @@ class TenantDatabaseManager
         $hasTenantConnection = array_key_exists('tenant', $this->db->getConnections());
 
         if (
-            self::$configuredBusinessId === $business->id
-            && self::$configuredDriver === $driver
-            && self::$configuredTarget === $target
+            $this->configuredBusinessId === $business->id
+            && $this->configuredDriver === $driver
+            && $this->configuredTarget === $target
             && $hasTenantConnection
             && ($driver !== 'sqlite' || file_exists($target))
         ) {
-            self::$currentBusiness = $business;
+            $this->currentBusiness = $business;
 
             return 'tenant';
         }
@@ -142,7 +161,7 @@ class TenantDatabaseManager
             $central = (array) config('database.connections.pgsql', []);
             $previousTenant = (array) config('database.connections.tenant', []);
             $samePgEndpoint = $hasTenantConnection
-                && self::$configuredDriver === 'pgsql'
+                && $this->configuredDriver === 'pgsql'
                 && ($previousTenant['host'] ?? null) === ($central['host'] ?? null)
                 && ($previousTenant['port'] ?? null) === ($central['port'] ?? null)
                 && ($previousTenant['database'] ?? null) === ($central['database'] ?? null)
@@ -163,7 +182,7 @@ class TenantDatabaseManager
             $central = (array) config('database.connections.mysql', []);
             $previousTenant = (array) config('database.connections.tenant', []);
             $sameMysqlEndpoint = $hasTenantConnection
-                && self::$configuredDriver === 'mysql'
+                && $this->configuredDriver === 'mysql'
                 && ($previousTenant['host'] ?? null) === ($central['host'] ?? null)
                 && ($previousTenant['port'] ?? null) === ($central['port'] ?? null)
                 && ($previousTenant['username'] ?? null) === ($central['username'] ?? null);
@@ -193,10 +212,10 @@ class TenantDatabaseManager
             $this->db->connection('tenant')->statement('PRAGMA foreign_keys = ON');
         }
 
-        self::$currentBusiness = $business;
-        self::$configuredBusinessId = $business->id;
-        self::$configuredDriver = $driver;
-        self::$configuredTarget = $target;
+        $this->currentBusiness = $business;
+        $this->configuredBusinessId = $business->id;
+        $this->configuredDriver = $driver;
+        $this->configuredTarget = $target;
 
         return 'tenant';
     }
@@ -277,7 +296,7 @@ class TenantDatabaseManager
 
     public function runForBusiness(Business $business, callable $callback): mixed
     {
-        $previous = self::$currentBusiness;
+        $previous = $this->currentBusiness;
         $this->ensureProvisioned($business);
 
         try {
@@ -286,11 +305,7 @@ class TenantDatabaseManager
             if ($previous && $previous->id !== $business->id) {
                 $this->configureConnection($previous);
             } elseif (! $previous) {
-                self::$currentBusiness = null;
-                self::$configuredBusinessId = null;
-                self::$configuredDriver = null;
-                self::$configuredTarget = null;
-                $this->db->purge('tenant');
+                $this->resetState();
             }
         }
     }
@@ -507,13 +522,13 @@ class TenantDatabaseManager
         $schema = $this->schemaName($business);
 
         $this->db->purge('tenant');
-        if (self::$currentBusiness?->id === $business->id) {
-            self::$currentBusiness = null;
+        if ($this->currentBusiness?->id === $business->id) {
+            $this->currentBusiness = null;
         }
-        if (self::$configuredBusinessId === $business->id) {
-            self::$configuredBusinessId = null;
-            self::$configuredDriver = null;
-            self::$configuredTarget = null;
+        if ($this->configuredBusinessId === $business->id) {
+            $this->configuredBusinessId = null;
+            $this->configuredDriver = null;
+            $this->configuredTarget = null;
         }
 
         if ($driver === 'pgsql') {
@@ -537,11 +552,7 @@ class TenantDatabaseManager
         $driver = $this->defaultDriver();
         $dropped = 0;
 
-        $this->db->purge('tenant');
-        self::$currentBusiness = null;
-        self::$configuredBusinessId = null;
-        self::$configuredDriver = null;
-        self::$configuredTarget = null;
+        $this->resetState();
 
         $isTenantName = static fn (string $name): bool => (bool) preg_match(
             '/^(db_[a-z0-9_]+_[a-z0-9]{7}|tenant_\d+)$/',
