@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'grace_period_days' => (int) env('BILLING_GRACE_PERIOD_DAYS', 5),
+    'grace_period_days' => (int) env('BILLING_GRACE_PERIOD_DAYS', 7),
     'allow_sandbox' => (bool) env('BILLING_ALLOW_SANDBOX', false),
 
     'plans' => [
@@ -76,7 +76,7 @@ return [
                 'reports' => true,
                 'inventory' => false,
                 'payroll' => false,
-                'approvals' => false,
+                'approvals' => true,
                 'workflows' => false,
                 'bi' => false,
                 'einvoice' => false,
@@ -89,6 +89,7 @@ return [
                 'Excel & CSV Import + Export',
                 'Recurring invoices & WhatsApp/SMS chasers',
                 'Bills, Expenses, CRM, Sales Orders, Projects & Reports',
+                'Multi-stage Approval Workflows & Maker-Checker Controls',
             ],
         ],
         'enterprise' => [
@@ -129,7 +130,7 @@ return [
                 'Everything in Business + up to 5 Multi-Org workspaces',
                 'Unlimited invoices, team seats & custom RBAC',
                 '50 GB Document Vault storage',
-                'Inventory/WMS, Payroll & Approval Workflows',
+                'Inventory/WMS, Payroll & Workforce Operations',
                 'Automation Workflows, BI & FIRS E-Invoicing',
                 'Background Queued Exports & 7-year Audit Logs',
             ],
