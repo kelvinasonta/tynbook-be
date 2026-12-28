@@ -267,4 +267,310 @@ class ApprovalWorkflowsTest extends TestCase
         $this->postJson("/api/quotes/{$quoteId}/convert")
             ->assertCreated();
     }
+
+    public function test_starter_plan_blocks_approval_workflows_while_active_trial_and_business_allow_them_without_operations_or_inventory(): void
+    {
+        config([
+            'features.operations' => false,
+            'features.inventory' => false,
+            'features.finance' => true,
+        ]);
+
+        $reg = $this->postJson('/api/auth/register', [
+            'name' => 'Solo Founder',
+            'email' => 'solo@starter.ng',
+            'password' => 'password123',
+            'business_name' => 'Solo Starter Studio',
+        ])->assertCreated();
+
+        $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $owner->markEmailAsVerified();
+        $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
+
+        Sanctum::actingAs($owner);
+
+        // Starter plan (1 seat, no active trial) cannot access or enable multi-stage approval workflows
+        $this->getJson('/api/approvals')->assertStatus(402);
+
+        $this->putJson('/api/approvals/policies/invoice.send', [
+            'is_active' => true,
+            'min_amount_kobo' => 0,
+            'require_maker_checker' => true,
+            'stages' => [
+                ['order' => 1, 'label' => 'Owner Approval', 'role_slug' => 'owner', 'user_id' => null],
+            ],
+        ])->assertStatus(402);
+
+        $customer = Customer::create([
+            'business_id' => $business->id,
+            'name' => 'Starter Client',
+            'email' => 'client@starter.ng',
+            'phone' => '08031112222',
+        ]);
+
+        $draftInv = $this->postJson('/api/invoices', [
+            'customer_id' => $customer->id,
+            'issue_date' => '2026-11-24',
+            'due_date' => '2026-12-08',
+            'mark_sent' => false,
+            'items' => [
+                ['description' => 'Consulting', 'quantity' => 1, 'unit_price_kobo' => 50_000_00],
+            ],
+        ])->assertCreated();
+        $invoiceIntId = Invoice::where('uuid', $draftInv->json('invoice.id'))->firstOrFail()->id;
+
+        $this->postJson('/api/approvals/requests', [
+            'action_key' => 'invoice.send',
+            'subject_type' => 'invoice',
+            'subject_id' => $invoiceIntId,
+        ])->assertStatus(402);
+
+        // Active trial unlocks approval workflows even when operations & inventory feature flags are false
+        $business->forceFill([
+            'subscription_status' => 'trialing',
+            'trial_ends_at' => now()->addDays(14),
+        ])->save();
+
+        $overview = $this->getJson('/api/approvals')->assertOk();
+        $actionKeys = collect($overview->json('policies'))->pluck('action_key')->all();
+        $catalogKeys = collect($overview->json('action_catalog'))->pluck('action_key')->all();
+
+        $this->assertContains('invoice.send', $actionKeys);
+        $this->assertContains('expense.approve', $actionKeys);
+        $this->assertNotContains('purchase_order.issue', $actionKeys);
+        $this->assertNotContains('purchase_order.issue', $catalogKeys);
+
+        // Enabling PO policy while inventory module is disabled is forbidden
+        $this->putJson('/api/approvals/policies/purchase_order.issue', [
+            'is_active' => true,
+            'min_amount_kobo' => 0,
+            'require_maker_checker' => true,
+            'stages' => [
+                ['order' => 1, 'label' => 'Owner Sign-off', 'role_slug' => 'owner', 'user_id' => null],
+            ],
+        ])->assertForbidden();
+
+        // Owner enables invoice.send policy during active trial
+        $this->putJson('/api/approvals/policies/invoice.send', [
+            'is_active' => true,
+            'min_amount_kobo' => 0,
+            'require_maker_checker' => true,
+            'stages' => [
+                ['order' => 1, 'label' => 'Owner Sign-off', 'role_slug' => 'owner', 'user_id' => null],
+            ],
+        ])->assertOk()->assertJsonPath('policy.is_active', true);
+
+        // Finance role (without operations.view or settings.manage) can view approvals overview
+        $finance = $this->inviteWithRole($business, $owner, 'Finance User', 'fin@starter.ng', 'finance');
+        Sanctum::actingAs($finance);
+        $this->getJson('/api/approvals')->assertOk();
+
+        // Once trial expires without upgrading, Starter solo-founder is NOT blocked by leftover active policies
+        $business->forceFill([
+            'subscription_status' => 'trialing',
+            'trial_ends_at' => now()->subMinute(),
+        ])->save();
+
+        Sanctum::actingAs($owner);
+        $this->getJson('/api/approvals')->assertStatus(402);
+
+        $this->postJson('/api/invoices', [
+            'customer_id' => $customer->id,
+            'issue_date' => '2026-11-24',
+            'due_date' => '2026-12-08',
+            'mark_sent' => true,
+            'items' => [
+                ['description' => 'Solo Invoice After Trial', 'quantity' => 1, 'unit_price_kobo' => 75_000_00],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('invoice.status', 'sent');
+    }
+
+    public function test_solo_fallback_multi_role_pools_and_permission_based_stages(): void
+    {
+        $reg = $this->postJson('/api/auth/register', [
+            'name' => 'Kemi Founder',
+            'email' => 'kemi@scaling.ng',
+            'password' => 'password123',
+            'business_name' => 'Scaling Ops Ltd',
+        ])->assertCreated();
+
+        $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $owner->markEmailAsVerified();
+        $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
+        $owner->forceFill(['plan' => 'enterprise', 'subscription_status' => 'active'])->save();
+        $business->forceFill(['plan' => 'enterprise', 'subscription_status' => 'active'])->save();
+
+        $customer = Customer::create([
+            'business_id' => $business->id,
+            'name' => 'Acme Client',
+            'email' => 'acme@client.ng',
+            'phone' => '08020001234',
+        ]);
+
+        // 1. Solo workspace with require_maker_checker=true & solo_fallback_enabled=true allows self-approval with audit trace
+        Sanctum::actingAs($owner);
+        $this->putJson('/api/approvals/policies/invoice.send', [
+            'is_active' => true,
+            'min_amount_kobo' => 0,
+            'require_maker_checker' => true,
+            'solo_fallback_enabled' => true,
+            'min_approvers_for_dual_control' => 2,
+            'stages' => [
+                [
+                    'order' => 1,
+                    'label' => 'Leadership or Finance Sign-off',
+                    'role_slugs' => ['manager', 'finance', 'owner'],
+                    'required_permission' => 'invoices.approve',
+                    'user_id' => null,
+                ],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('policy.solo_fallback_enabled', true)
+            ->assertJsonPath('policy.min_approvers_for_dual_control', 2);
+
+        $soloInv = $this->postJson('/api/invoices', [
+            'customer_id' => $customer->id,
+            'issue_date' => '2026-12-27',
+            'due_date' => '2027-01-10',
+            'mark_sent' => true,
+            'items' => [
+                ['description' => 'Advisory Retainer', 'quantity' => 1, 'unit_price_kobo' => 100_000_00],
+            ],
+        ])->assertCreated();
+
+        $soloApprovalId = $soloInv->json('approval_request.id');
+        $this->assertNotNull($soloApprovalId);
+
+        $soloDecision = $this->postJson("/api/approvals/requests/{$soloApprovalId}/decide", [
+            'decision' => 'approved',
+            'decision_note' => 'Solo founder sign-off.',
+        ])->assertOk();
+        $soloDecision->assertJsonPath('approval.status', 'approved');
+        $soloDecision->assertJsonPath('approval.steps.0.solo_fallback_used', true);
+
+        // 2. Once additional approvers join (reaching threshold >= 2), requester is blocked and another role-pool member can approve
+        $finance = $this->inviteWithRole($business, $owner, 'Bola Finance', 'bola@scaling.ng', 'finance');
+        $sales = $this->inviteWithRole($business, $owner, 'Dayo Sales', 'dayo@scaling.ng', 'sales');
+
+        Sanctum::actingAs($owner);
+        $secondInv = $this->postJson('/api/invoices', [
+            'customer_id' => $customer->id,
+            'issue_date' => '2026-12-27',
+            'due_date' => '2027-01-10',
+            'mark_sent' => true,
+            'items' => [
+                ['description' => 'Enterprise Contract', 'quantity' => 1, 'unit_price_kobo' => 250_000_00],
+            ],
+        ])->assertCreated();
+
+        $secondApprovalId = $secondInv->json('approval_request.id');
+
+        // Owner is now blocked from approving their own invoice because Bola (finance + invoices.approve) is eligible
+        $this->postJson("/api/approvals/requests/{$secondApprovalId}/decide", [
+            'decision' => 'approved',
+        ])->assertForbidden();
+
+        // Sales does NOT match role_slugs ['manager', 'finance', 'owner'] or invoices.approve -> blocked
+        Sanctum::actingAs($sales);
+        $this->postJson("/api/approvals/requests/{$secondApprovalId}/decide", [
+            'decision' => 'approved',
+        ])->assertForbidden();
+
+        // Finance IS in the multi-role pool & holds invoices.approve -> succeeds cleanly
+        Sanctum::actingAs($finance);
+        $poolDecision = $this->postJson("/api/approvals/requests/{$secondApprovalId}/decide", [
+            'decision' => 'approved',
+            'decision_note' => 'Verified by finance.',
+        ])->assertOk();
+        $poolDecision->assertJsonPath('approval.status', 'approved');
+        $poolDecision->assertJsonPath('approval.steps.0.solo_fallback_used', false);
+    }
+
+    public function test_overdue_pending_approvals_trigger_automation_workflow_escalation_once_per_24h(): void
+    {
+        $reg = $this->postJson('/api/auth/register', [
+            'name' => 'Escalate Owner',
+            'email' => 'escalate@chain.ng',
+            'password' => 'password123',
+            'business_name' => 'Escalation Ops Ltd',
+        ])->assertCreated();
+
+        $owner = User::where('uuid', $reg->json('user.id'))->firstOrFail();
+        $owner->markEmailAsVerified();
+        $business = Business::where('uuid', $reg->json('business.id'))->firstOrFail();
+        $owner->forceFill(['plan' => 'enterprise', 'subscription_status' => 'active'])->save();
+        $business->forceFill([
+            'plan' => 'enterprise',
+            'subscription_status' => 'active',
+            'enabled_modules' => ['finance', 'operations', 'workflows'],
+        ])->save();
+
+        $manager = $this->inviteWithRole($business, $owner, 'Manager Delay', 'mgrdelay@chain.ng', 'manager');
+
+        Sanctum::actingAs($owner);
+        $this->putJson('/api/approvals/policies/invoice.send', [
+            'is_active' => true,
+            'min_amount_kobo' => 0,
+            'require_maker_checker' => true,
+            'stages' => [
+                ['order' => 1, 'label' => 'Manager Sign-off', 'role_slug' => 'manager', 'user_id' => null],
+            ],
+        ])->assertOk();
+
+        $this->postJson('/api/workflows', [
+            'name' => 'Escalate Overdue Approval',
+            'trigger_event' => 'approval.overdue',
+            'conditions' => [],
+            'actions' => [
+                [
+                    'type' => 'send_in_app_notification',
+                    'title' => 'Overdue: {{stage_label}}',
+                    'body' => '{{title}} pending {{hours_pending}}h',
+                    'severity' => 'critical',
+                    'action_url' => '/approvals',
+                ],
+            ],
+            'is_active' => true,
+        ])->assertCreated();
+
+        $customer = Customer::create([
+            'business_id' => $business->id,
+            'name' => 'Delayed Client',
+            'email' => 'delayed@client.ng',
+            'phone' => '08090001122',
+        ]);
+
+        $created = $this->postJson('/api/invoices', [
+            'customer_id' => $customer->id,
+            'issue_date' => '2026-12-24',
+            'due_date' => '2027-01-07',
+            'mark_sent' => true,
+            'items' => [
+                ['description' => 'Audit Retainer', 'quantity' => 1, 'unit_price_kobo' => 120_000_00],
+            ],
+        ])->assertCreated();
+
+        $approvalId = $created->json('approval_request.id');
+        $this->assertNotNull($approvalId);
+
+        // Freshly created approval is NOT overdue yet
+        $service = app(\Modules\Workspace\Services\ApprovalWorkflowService::class);
+        $this->assertSame(0, $service->escalateOverdueApprovals($business, 24));
+
+        // Age the pending approval 30 hours back
+        $tenancy = app(\Modules\Shared\Services\Tenancy\TenantDatabaseManager::class);
+        $tenancy->runForBusiness($business, function () use ($approvalId): void {
+            \Modules\Workspace\Models\ApprovalRequest::whereKey($approvalId)->update([
+                'created_at' => now()->subHours(30),
+            ]);
+        });
+
+        $this->assertSame(1, $service->escalateOverdueApprovals($business, 24));
+        // Second immediate run deduplicates within 24 hours
+        $this->assertSame(0, $service->escalateOverdueApprovals($business, 24));
+
+        $logsCount = $tenancy->runForBusiness($business, fn () => \Modules\Operations\Models\WorkflowLog::where('trigger_event', 'approval.overdue')->count());
+        $this->assertSame(1, $logsCount);
+    }
 }

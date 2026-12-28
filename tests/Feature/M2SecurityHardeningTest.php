@@ -10,10 +10,10 @@ use Modules\Invoicing\Models\Invoice;
 use Modules\Payments\Models\Payment;
 use Modules\Workspace\Models\PlatformSetting;
 use Modules\Invoicing\Models\RecurringInvoice;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
-use Modules\Shared\Models\Tenant\Supplier;
-use Modules\Shared\Models\Tenant\Warehouse;
+use Modules\Finance\Models\Expense;
+use Modules\Inventory\Models\PurchaseOrder;
+use Modules\Inventory\Models\Supplier;
+use Modules\Inventory\Models\Warehouse;
 use Modules\Auth\Models\User;
 use Modules\Auth\Services\SocialAuthService;
 use Modules\Subscription\Services\EntitlementService;
@@ -38,6 +38,7 @@ use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
 use Laravel\Socialite\Contracts\User as SocialiteUserContract;
 use Laravel\Socialite\Facades\Socialite;
+use Modules\Notifications\Mail\EmailVerificationMail;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -526,9 +527,10 @@ class M2SecurityHardeningTest extends TestCase
         ])->assertCreated();
     }
 
-    public function test_dual_mode_sanctum_spa_cookies_csrf_and_bearer_auth(): void
+    public function test_stateless_sanctum_bearer_token_auth_lifecycle(): void
     {
-        $this->markTestSkipped('/spa-auth/* cookie auth was replaced by pure Sanctum Bearer tokens.');
+        Mail::fake();
+        Config::set('features.auth_social', true);
         Config::set('broadcasting.default', 'reverb');
         Config::set('broadcasting.connections.reverb.key', 'test-reverb-key');
         Config::set('broadcasting.connections.reverb.secret', 'test-reverb-secret');
@@ -536,122 +538,145 @@ class M2SecurityHardeningTest extends TestCase
         Broadcast::forgetDrivers();
         require base_path('routes/channels.php');
 
-        // 1. CSRF 419 rejection when X-XSRF-TOKEN is missing on SPA login (simulate non-unit-test env for CSRF middleware)
-        try {
-            $this->app['env'] = 'local';
-            $this->withHeaders(['Origin' => 'http://localhost:5173'])
-                ->postJson('/spa-auth/login', ['email' => 'none@example.ng', 'password' => 'password123'])
-                ->assertStatus(419);
-        } finally {
-            $this->app['env'] = 'testing';
-        }
-
-        // 2. Fetch CSRF cookie & register via /spa-auth/register (no token in body, HttpOnly SameSite=Lax cookie set)
-        $csrfRes = $this->withHeaders(['Origin' => 'http://localhost:5173'])
-            ->getJson('/sanctum/csrf-cookie')
-            ->assertNoContent();
-        $xsrf = urldecode((string) collect($csrfRes->headers->getCookies())
-            ->first(fn ($cookie) => $cookie->getName() === 'XSRF-TOKEN')
-            ?->getValue());
-
-        $regRes = $this->withHeaders([
-            'Origin' => 'http://localhost:5173',
-            'X-XSRF-TOKEN' => $xsrf,
-        ])->postJson('/spa-auth/register', [
-            'name' => 'Cookie Owner',
-            'email' => 'cookie@spa.ng',
-            'password' => 'password123',
-            'business_name' => 'Cookie Co Ltd',
-        ])->assertCreated();
-
-        $regRes->assertJsonPath('auth_mode', 'cookie');
-        $this->assertArrayNotHasKey('token', $regRes->json());
-        $bizId = $regRes->json('business.id');
-
-        $sessionCookie = collect($regRes->headers->getCookies())
-            ->first(fn ($cookie) => $cookie->getName() === config('session.cookie'));
-        $this->assertNotNull($sessionCookie);
-        $this->assertTrue($sessionCookie->isHttpOnly());
-        $this->assertSame('lax', strtolower((string) $sessionCookie->getSameSite()));
-
-        // 3. Authenticated SPA requests work without Authorization Bearer header
-        $this->withHeaders(['Origin' => 'http://localhost:5173'])
-            ->getJson('/api/auth/me')
-            ->assertOk()
-            ->assertJsonPath('user.email', 'cookie@spa.ng');
-
-        // 4. Stateful mutating /api/* call without X-XSRF-TOKEN is rejected with 419
-        try {
-            $this->app['env'] = 'local';
-            $this->withHeaders(['Origin' => 'http://localhost:5173'])
-                ->postJson('/api/customers', ['name' => 'No CSRF Client', 'phone' => '08030000004'])
-                ->assertStatus(419);
-        } finally {
-            $this->app['env'] = 'testing';
-        }
-
-        // Refresh XSRF token from regRes/session and verify broadcasting auth works via cookie
-        $latestXsrf = urldecode((string) collect($regRes->headers->getCookies())
-            ->first(fn ($cookie) => $cookie->getName() === 'XSRF-TOKEN')
-            ?->getValue());
-        $this->withHeaders([
-            'Origin' => 'http://localhost:5173',
-            'X-XSRF-TOKEN' => $latestXsrf ?: $xsrf,
-        ])->postJson('/api/broadcasting/auth', [
-            'socket_id' => '1234.5678',
-            'channel_name' => "private-business.{$bizId}",
-        ])->assertOk()->assertJsonStructure(['auth']);
-
-        // 5. Logout invalidates session
-        $logoutRes = $this->withHeaders([
-            'Origin' => 'http://localhost:5173',
-            'X-XSRF-TOKEN' => $latestXsrf ?: $xsrf,
-        ])->postJson('/spa-auth/logout')->assertOk();
-
-        auth()->forgetGuards();
-        $this->app['auth']->forgetGuards();
-
+        // 1. Unauthenticated API calls are rejected with 401 without cookies or CSRF
         $this->withHeaders(['Origin' => 'http://localhost:5173'])
             ->getJson('/api/auth/me')
             ->assertUnauthorized();
 
-        // 6. OAuth exchange via /spa-auth/oauth-exchange logs in via cookie and revokes temporary PAT
-        $user = User::where('email', 'cookie@spa.ng')->firstOrFail();
-        $tempPat = $user->createToken('spa-token');
-        Cache::put('oauth_exchange:test_oauth_code_1', [
-            'token' => $tempPat->plainTextToken,
-            'is_new_user' => false,
-        ], now()->addMinutes(2));
+        // 2. Register issues a temporary verification token; verify-email-token works with Bearer auth
+        $regRes = $this->withHeaders(['Origin' => 'http://localhost:5173'])
+            ->postJson('/api/auth/register', [
+                'name' => 'Bearer Owner',
+                'email' => 'bearer@api.ng',
+                'password' => 'password123',
+                'business_name' => 'Bearer Co Ltd',
+            ])->assertCreated();
 
-        $afterLogoutXsrf = urldecode((string) collect($logoutRes->headers->getCookies())
-            ->first(fn ($cookie) => $cookie->getName() === 'XSRF-TOKEN')
-            ?->getValue());
-        $oauthRes = $this->withHeaders([
-            'Origin' => 'http://localhost:5173',
-            'X-XSRF-TOKEN' => $afterLogoutXsrf,
-        ])->postJson('/spa-auth/oauth-exchange', [
-            'code' => 'test_oauth_code_1',
-        ])->assertOk();
+        $verifyTempToken = (string) $regRes->json('verification_token');
+        $this->assertNotEmpty($verifyTempToken);
 
-        $oauthRes->assertJsonPath('auth_mode', 'cookie');
-        $this->assertArrayNotHasKey('token', $oauthRes->json());
-        $this->assertNull(PersonalAccessToken::find($tempPat->accessToken->id));
+        $sentCode = null;
+        Mail::assertQueued(EmailVerificationMail::class, function (EmailVerificationMail $mail) use (&$sentCode): bool {
+            if ($mail->user->email === 'bearer@api.ng') {
+                $sentCode = $mail->code;
 
-        // 7. External Bearer API token auth on /api/* continues working without cookies or CSRF
-        $apiLogin = $this->postJson('/api/auth/login', [
-            'email' => 'cookie@spa.ng',
-            'password' => 'password123',
-        ])->assertOk();
-        $apiToken = $apiLogin->json('token');
-        $this->assertNotEmpty($apiToken);
+                return true;
+            }
 
-        $this->flushSession();
+            return false;
+        });
+        $this->assertNotNull($sentCode);
+
+        // Status endpoint resolves unverified user via temporary Bearer token
+        $this->withToken($verifyTempToken)
+            ->getJson('/api/auth/email/status')
+            ->assertOk()
+            ->assertJsonPath('verified', false);
+
         auth()->forgetGuards();
         $this->app['auth']->forgetGuards();
 
-        $this->withToken($apiToken)
-            ->postJson('/api/customers', ['name' => 'External API Client', 'phone' => '08030001234'])
-            ->assertCreated();
+        // Verify email with Bearer token (without needing email in body), revokes temp token, returns full PAT
+        $verifyRes = $this->withToken($verifyTempToken)
+            ->postJson('/api/auth/email/verify', ['code' => $sentCode])
+            ->assertOk();
+
+        auth()->forgetGuards();
+        $this->app['auth']->forgetGuards();
+
+        $patToken = (string) $verifyRes->json('token');
+        $bizId = $verifyRes->json('business.id');
+        $this->assertNotEmpty($patToken);
+        $this->assertNull(collect($verifyRes->headers->getCookies())
+            ->first(fn ($cookie) => $cookie->getName() === config('session.cookie')));
+
+        $user = User::where('email', 'bearer@api.ng')->firstOrFail();
+        $this->assertSame(1, $user->tokens()->count());
+
+        // 3. Authenticated Bearer requests work across /api/* without cookies or CSRF even in local env with Origin
+        try {
+            $this->app['env'] = 'local';
+            $this->withHeaders(['Origin' => 'http://localhost:5173'])
+                ->withToken($patToken)
+                ->getJson('/api/auth/me')
+                ->assertOk()
+                ->assertJsonPath('user.email', 'bearer@api.ng');
+
+            $this->withHeaders(['Origin' => 'http://localhost:5173'])
+                ->withToken($patToken)
+                ->postJson('/api/customers', ['name' => 'Bearer Client', 'phone' => '08030001234'])
+                ->assertCreated();
+        } finally {
+            $this->app['env'] = 'testing';
+        }
+
+        // Broadcasting auth works via Bearer token
+        $this->withToken($patToken)
+            ->postJson('/api/broadcasting/auth', [
+                'socket_id' => '1234.5678',
+                'channel_name' => "private-business.{$bizId}",
+            ])->assertOk()->assertJsonStructure(['auth']);
+
+        // 4. Sessions endpoint lists and revokes Sanctum PersonalAccessToken sessions
+        $otherPat = $user->createToken('Other Device | 198.51.100.10 | Firefox/120.0');
+        $sessionsRes = $this->withToken($patToken)
+            ->getJson('/api/auth/sessions')
+            ->assertOk();
+
+        $sessions = collect($sessionsRes->json('sessions'));
+        $this->assertCount(2, $sessions);
+        $current = $sessions->firstWhere('is_current', true);
+        $other = $sessions->firstWhere('is_current', false);
+        $this->assertNotNull($current);
+        $this->assertNotNull($other);
+
+        // Cannot revoke current PAT via DELETE /api/auth/sessions/{id}
+        $this->withToken($patToken)
+            ->deleteJson('/api/auth/sessions/' . $current['id'])
+            ->assertStatus(422);
+
+        // Can revoke other PAT explicitly
+        $this->withToken($patToken)
+            ->deleteJson('/api/auth/sessions/' . $other['id'])
+            ->assertOk();
+        $this->assertNull(PersonalAccessToken::find($otherPat->accessToken->id));
+
+        // 5. Logout revokes the current PAT so subsequent /api/auth/me fails with 401
+        $this->withToken($patToken)
+            ->postJson('/api/auth/logout')
+            ->assertOk();
+        $this->assertSame(0, $user->fresh()->tokens()->count());
+
+        auth()->forgetGuards();
+        $this->app['auth']->forgetGuards();
+
+        $this->withToken($patToken)
+            ->getJson('/api/auth/me')
+            ->assertUnauthorized();
+
+        // 6. Login & OAuth exchange issue fresh Sanctum PATs with no session cookies
+        $loginRes = $this->withHeaders(['Origin' => 'http://localhost:5173'])
+            ->postJson('/api/auth/login', [
+                'email' => 'bearer@api.ng',
+                'password' => 'password123',
+            ])->assertOk();
+        $loginToken = (string) $loginRes->json('token');
+        $this->assertNotEmpty($loginToken);
+        $this->assertNull(collect($loginRes->headers->getCookies())
+            ->first(fn ($cookie) => $cookie->getName() === config('session.cookie')));
+
+        Cache::put('oauth_exchange:test_oauth_code_1', [
+            'user_id' => $user->id,
+            'is_new_user' => false,
+        ], now()->addMinutes(2));
+
+        $oauthRes = $this->withHeaders(['Origin' => 'http://localhost:5173'])
+            ->postJson('/api/auth/oauth/exchange', [
+                'code' => 'test_oauth_code_1',
+            ])->assertOk();
+        $this->assertNotEmpty($oauthRes->json('token'));
+        $this->assertNull(collect($oauthRes->headers->getCookies())
+            ->first(fn ($cookie) => $cookie->getName() === config('session.cookie')));
     }
 
     public function test_paystack_webhook_verifies_signature_before_422_enforces_plan_gate_and_redacts_secrets(): void

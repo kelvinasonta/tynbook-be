@@ -13,7 +13,7 @@ use Modules\Customers\Models\Customer;
 use Modules\Documents\Actions\CreateSupportTicketAction;
 use Modules\Documents\Data\StoreSupportTicketData;
 use Modules\Finance\Actions\DecideExpenseAction;
-use Modules\Shared\Models\Tenant\Expense;
+use Modules\Finance\Models\Expense;
 use Modules\Invoicing\Actions\SendQuoteAction;
 use Modules\Invoicing\Actions\VoidInvoiceAction;
 use Modules\Invoicing\Models\Invoice;
