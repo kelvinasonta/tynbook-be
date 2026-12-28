@@ -3,8 +3,8 @@
 namespace Modules\Operations\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\Project;
-use Modules\Shared\Models\Tenant\Task;
+use Modules\Operations\Models\Project;
+use Modules\Operations\Models\Task;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Notifications\Services\InAppNotificationService;

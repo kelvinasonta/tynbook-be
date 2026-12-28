@@ -3,12 +3,13 @@
 namespace Modules\Finance\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\ApprovalRequest;
-use Modules\Shared\Models\Tenant\Expense;
+use Modules\Workspace\Models\ApprovalRequest;
+use Modules\Finance\Models\Expense;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Notifications\Services\InAppNotificationService;
 use Modules\Shared\Services\Money;
+use Modules\Workspace\Services\ApprovalWorkflowService;
 use Illuminate\Support\Facades\DB;
 
 class DecideExpenseAction
@@ -16,6 +17,7 @@ class DecideExpenseAction
     public function __construct(
         private readonly InAppNotificationService $notifications,
         private readonly AuditLogger $audit,
+        private readonly ApprovalWorkflowService $approvalWorkflows,
     ) {}
 
     /**
@@ -38,6 +40,84 @@ class DecideExpenseAction
         }
 
         $decisionNote = $validated['decision_note'] ?? null;
+
+        $initial = Expense::whereKey($expenseId)->firstOrFail();
+
+        abort_if(
+            $initial->status === Expense::STATUS_DRAFT && (int) $initial->created_by !== (int) $actor->id,
+            403,
+            'This draft belongs to another team member.'
+        );
+
+        abort_if(
+            in_array($initial->status, [Expense::STATUS_PAID, Expense::STATUS_REJECTED], true),
+            422,
+            "Expense has already been {$initial->status}."
+        );
+
+        abort_if(
+            $initial->status === Expense::STATUS_APPROVED && $targetStatus === Expense::STATUS_APPROVED,
+            422,
+            'Expense is already approved.'
+        );
+
+        $pendingPolicyApproval = ApprovalRequest::query()
+            ->where('subject_type', 'expense')
+            ->where('subject_id', $initial->id)
+            ->where('status', 'pending')
+            ->whereNotNull('policy_id')
+            ->latest('id')
+            ->first();
+
+        if ($targetStatus === Expense::STATUS_PAID && $initial->status !== Expense::STATUS_APPROVED) {
+            $activePolicy = $pendingPolicyApproval !== null
+                ? true
+                : $this->approvalWorkflows->findActivePolicy($business, 'expense.approve', (int) $initial->amount_kobo) !== null;
+
+            abort_if(
+                $activePolicy,
+                409,
+                'This expense/bill requires multi-stage approval before it can be marked paid.'
+            );
+        }
+
+        if ($pendingPolicyApproval && in_array($targetStatus, [Expense::STATUS_APPROVED, Expense::STATUS_REJECTED], true)) {
+            $updatedApproval = $this->approvalWorkflows->decideStep(
+                $business,
+                (int) $pendingPolicyApproval->id,
+                $actor,
+                $targetStatus === Expense::STATUS_REJECTED ? 'rejected' : 'approved',
+                is_string($decisionNote) ? $decisionNote : null,
+                $ipAddress,
+            );
+
+            $expense = Expense::whereKey($expenseId)->firstOrFail();
+
+            if ($updatedApproval->status === 'approved') {
+                $this->notifications->pulse($business, 'expense.approved', [
+                    'expense_id' => $expense->id,
+                    'expense_number' => $expense->expense_number,
+                    'status' => $expense->status,
+                    'amount_kobo' => $expense->amount_kobo,
+                ]);
+
+                app(\Modules\Workspace\Services\WorkflowEngineService::class)->trigger($business, 'expense.approved', [
+                    'entity_type' => 'expense',
+                    'entity_id' => $expense->id,
+                    'title' => $expense->title,
+                    'reference' => $expense->expense_number,
+                    'category' => $expense->category,
+                    'vendor_name' => $expense->vendor_name,
+                    'payment_method' => $expense->payment_method,
+                    'amount_kobo' => (int) $expense->amount_kobo,
+                    'amount' => Money::formatCurrency((int) $expense->amount_kobo, $business->currency ?? 'NGN'),
+                    'actor_name' => $actor->name,
+                    'notify_user_id' => $expense->created_by ?? $business->owner_id,
+                ], $actor);
+            }
+
+            return $expense;
+        }
 
         /** @var Expense $expense */
         $expense = DB::connection('tenant')->transaction(function () use (
@@ -158,6 +238,23 @@ class DecideExpenseAction
             'amount_kobo' => $expense->amount_kobo,
             'decision_note' => $decisionNote,
         ], $ipAddress);
+
+        if (in_array($targetStatus, [Expense::STATUS_APPROVED, Expense::STATUS_PAID], true)) {
+            $eventKey = $targetStatus === Expense::STATUS_PAID ? 'expense.paid' : 'expense.approved';
+            app(\Modules\Workspace\Services\WorkflowEngineService::class)->trigger($business, $eventKey, [
+                'entity_type' => 'expense',
+                'entity_id' => $expense->id,
+                'title' => $expense->title,
+                'reference' => $expense->expense_number,
+                'category' => $expense->category,
+                'vendor_name' => $expense->vendor_name,
+                'payment_method' => $expense->payment_method,
+                'amount_kobo' => (int) $expense->amount_kobo,
+                'amount' => Money::formatCurrency((int) $expense->amount_kobo, $business->currency ?? 'NGN'),
+                'actor_name' => $actor->name,
+                'notify_user_id' => $expense->created_by ?? $business->owner_id,
+            ], $actor);
+        }
 
         return $expense;
     }

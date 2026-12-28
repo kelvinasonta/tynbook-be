@@ -3,13 +3,12 @@
 namespace Modules\Operations\Services;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\EmployeeProfile;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\PayrollItem;
-use Modules\Shared\Models\Tenant\PayrollRun;
+use Modules\Operations\Models\EmployeeProfile;
+use Modules\Finance\Models\Expense;
+use Modules\Operations\Models\PayrollItem;
+use Modules\Operations\Models\PayrollRun;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
-use Modules\Inventory\Services\InventoryService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -17,7 +16,6 @@ class PayrollService
 {
     public function __construct(
         private readonly OperationsService $operations,
-        private readonly InventoryService $inventoryService,
         private readonly AuditLogger $audit,
     ) {}
 
@@ -171,7 +169,9 @@ class PayrollService
             : null;
 
         /** @var PayrollRun $run */
-        $run = DB::connection('tenant')->transaction(function () use ($employees, $selectedIds, $data, $actor): PayrollRun {
+        $run = DB::transaction(fn (): PayrollRun => DB::connection('tenant')->transaction(function () use ($business, $employees, $selectedIds, $data, $actor): PayrollRun {
+            // Lock parent business row to serialize payroll run sequence numbering.
+            Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
             $eligibleEmployees = [];
             foreach ($employees as $emp) {
                 $uid = (int) $emp['user_id'];
@@ -267,7 +267,7 @@ class PayrollService
             $this->recalculateRunTotals($created);
 
             return $created->fresh('items');
-        });
+        }));
 
         $this->audit->log($business, $actor, 'payroll.run_created', $run, [
             'run_number' => $run->run_number,
@@ -368,7 +368,7 @@ class PayrollService
             if ($recordExpense && ! $expenseId) {
                 $totalPayrollCost = (int) $locked->total_gross_kobo + (int) $locked->total_pension_employer_kobo;
                 $expense = Expense::create([
-                    'expense_number' => $this->inventoryService->generateUniqueExpenseNumber(),
+                    'expense_number' => sprintf('EXP-%s-%04d', now()->format('Y'), Expense::count() + 1),
                     'title' => "Payroll Run {$locked->run_number}",
                     'category' => 'payroll',
                     'vendor_name' => 'Staff Payroll & Statutory',

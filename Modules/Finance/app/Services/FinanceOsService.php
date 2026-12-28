@@ -4,13 +4,15 @@ namespace Modules\Finance\Services;
 
 use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
-use Modules\Shared\Models\Tenant\BankTransaction;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\IncomeEntry;
-use Modules\Shared\Models\Tenant\VirtualAccount;
+use Modules\Finance\Models\BankTransaction;
+use Modules\Finance\Models\Expense;
+use Modules\Finance\Models\IncomeEntry;
+use Modules\Finance\Models\VirtualAccount;
 use Modules\Shared\Support\SecurityHelpers;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Modules\Finance\Models\RecurringBill;
 
 class FinanceOsService
 {
@@ -271,5 +273,25 @@ class FinanceOsService
         }
 
         return '80'.substr((string) (int) (microtime(true) * 10000), -8);
+    }
+
+    public function findExpenseOrFail(string|int $expenseId): Expense
+    {
+        $raw = trim((string) $expenseId);
+        if (Str::isUuid($raw) || Str::isUlid($raw)) {
+            return Expense::where('uuid', $raw)->firstOrFail();
+        }
+
+        return Expense::findOrFail((int) $raw);
+    }
+
+    public function findRecurringBillOrFail(string|int $billId): RecurringBill
+    {
+        $raw = trim((string) $billId);
+        if (Str::isUuid($raw) || Str::isUlid($raw)) {
+            return RecurringBill::where('uuid', $raw)->firstOrFail();
+        }
+
+        return RecurringBill::findOrFail((int) $raw);
     }
 }

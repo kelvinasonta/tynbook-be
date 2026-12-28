@@ -3,12 +3,12 @@
 namespace Modules\Inventory\Services;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\Expense;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
-use Modules\Shared\Models\Tenant\StockMovement;
-use Modules\Shared\Models\Tenant\Supplier;
-use Modules\Shared\Models\Tenant\Warehouse;
+use Modules\Finance\Models\Expense;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\PurchaseOrder;
+use Modules\Inventory\Models\StockMovement;
+use Modules\Inventory\Models\Supplier;
+use Modules\Inventory\Models\Warehouse;
 use Modules\Shared\Support\SecurityHelpers;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;

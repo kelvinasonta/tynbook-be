@@ -2,11 +2,23 @@
 
 namespace Modules\Operations\Providers;
 
+use Modules\Operations\Copilot\Tools\GetTeamDirectoryTool;
+use Modules\Operations\Copilot\Tools\GetWorkspaceOperationsSummaryTool;
+use Modules\Shared\Copilot\CopilotReadToolRegistry;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
 
 class OperationsServiceProvider extends ModuleServiceProvider
 {
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->afterResolving(CopilotReadToolRegistry::class, function (CopilotReadToolRegistry $registry): void {
+            $registry->register($this->app->make(GetTeamDirectoryTool::class));
+            $registry->register($this->app->make(GetWorkspaceOperationsSummaryTool::class));
+        });
+    }
     /**
      * The name of the module.
      */

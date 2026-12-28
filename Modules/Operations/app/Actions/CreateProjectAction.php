@@ -4,8 +4,8 @@ namespace Modules\Operations\Actions;
 
 use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
-use Modules\Shared\Models\Tenant\Department;
-use Modules\Shared\Models\Tenant\Project;
+use Modules\Operations\Models\Department;
+use Modules\Operations\Models\Project;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Operations\Services\OperationsService;

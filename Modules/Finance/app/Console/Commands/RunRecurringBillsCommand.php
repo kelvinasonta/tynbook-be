@@ -4,7 +4,7 @@ namespace Modules\Finance\Console\Commands;
 
 use Modules\Finance\Actions\CreateExpenseAction;
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\RecurringBill;
+use Modules\Finance\Models\RecurringBill;
 use Modules\Auth\Models\User;
 use Modules\Subscription\Services\EntitlementService;
 use Modules\Workspace\Services\ModuleManager;

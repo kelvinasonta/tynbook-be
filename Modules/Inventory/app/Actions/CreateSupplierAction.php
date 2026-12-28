@@ -3,7 +3,7 @@
 namespace Modules\Inventory\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\Supplier;
+use Modules\Inventory\Models\Supplier;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 

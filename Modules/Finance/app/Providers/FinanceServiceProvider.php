@@ -2,12 +2,30 @@
 
 namespace Modules\Finance\Providers;
 
-use Modules\Finance\Console\Commands\RunRecurringBillsCommand;
-use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Finance\Console\Commands\RunRecurringBillsCommand;
+use Modules\Finance\Copilot\FinanceCopilotSkill;
+use Modules\Finance\Copilot\Tools\GetFinancialPulseTool;
+use Modules\Finance\Services\LedgerIntelligenceService;
+use Modules\Shared\Copilot\CopilotReadToolRegistry;
+use Modules\Shared\Copilot\CopilotSkillRegistry;
+use Nwidart\Modules\Support\ModuleServiceProvider;
 
 class FinanceServiceProvider extends ModuleServiceProvider
 {
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->singleton(LedgerIntelligenceService::class);
+        $this->app->afterResolving(CopilotSkillRegistry::class, function (CopilotSkillRegistry $registry): void {
+            $registry->register($this->app->make(FinanceCopilotSkill::class));
+        });
+
+        $this->app->afterResolving(CopilotReadToolRegistry::class, function (CopilotReadToolRegistry $registry): void {
+            $registry->register($this->app->make(GetFinancialPulseTool::class));
+        });
+    }
     /**
      * The name of the module.
      */

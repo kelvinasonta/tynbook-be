@@ -3,8 +3,8 @@
 namespace Modules\Operations\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\ApprovalRequest;
-use Modules\Shared\Models\Tenant\Expense;
+use Modules\Workspace\Models\ApprovalRequest;
+use Modules\Finance\Models\Expense;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ApprovalWorkflowService;
 use Modules\Shared\Services\AuditLogger;

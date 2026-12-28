@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Storage;
 use Modules\Auth\Models\User;
 use Modules\Documents\Data\StoreDocumentVaultData;
 use Modules\Notifications\Services\InAppNotificationService;
-use Modules\Shared\Models\Tenant\CompanyDocument;
+use Modules\Documents\Models\CompanyDocument;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Subscription\Services\EntitlementService;
 use Modules\Workspace\Models\Business;

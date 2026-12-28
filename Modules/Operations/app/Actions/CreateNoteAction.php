@@ -3,7 +3,7 @@
 namespace Modules\Operations\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\InternalNote;
+use Modules\Operations\Models\InternalNote;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 

@@ -3,11 +3,11 @@
 namespace Modules\Inventory\Actions;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
-use Modules\Shared\Models\Tenant\PurchaseOrderItem;
-use Modules\Shared\Models\Tenant\Supplier;
-use Modules\Shared\Models\Tenant\Warehouse;
+use Modules\Inventory\Models\InventoryItem;
+use Modules\Inventory\Models\PurchaseOrder;
+use Modules\Inventory\Models\PurchaseOrderItem;
+use Modules\Inventory\Models\Supplier;
+use Modules\Inventory\Models\Warehouse;
 use Modules\Auth\Models\User;
 use Modules\Workspace\Services\ApprovalWorkflowService;
 use Modules\Shared\Services\AuditLogger;

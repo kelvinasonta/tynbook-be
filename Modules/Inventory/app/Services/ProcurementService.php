@@ -3,7 +3,7 @@
 namespace Modules\Inventory\Services;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\PurchaseOrder;
+use Modules\Inventory\Models\PurchaseOrder;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;

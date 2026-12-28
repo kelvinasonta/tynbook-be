@@ -5,7 +5,7 @@ namespace Modules\Finance\Actions;
 use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
 use Modules\Invoicing\Models\Invoice;
-use Modules\Shared\Models\Tenant\IncomeEntry;
+use Modules\Finance\Models\IncomeEntry;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Finance\Services\FinanceOsService;

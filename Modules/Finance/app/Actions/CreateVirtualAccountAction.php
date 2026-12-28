@@ -4,9 +4,10 @@ namespace Modules\Finance\Actions;
 
 use Modules\Workspace\Models\Business;
 use Modules\Customers\Models\Customer;
-use Modules\Shared\Models\Tenant\VirtualAccount;
+use Modules\Finance\Models\VirtualAccount;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Finance\Services\FinanceOsService;
 use Illuminate\Support\Str;
 
@@ -55,7 +56,7 @@ class CreateVirtualAccountAction
         if ($bankName === '') {
             $bankName = $provider === 'paystack_titan'
                 ? 'Paystack-Titan'
-                : 'TynBook Titan Sandbox';
+                : PlatformBrand::name().' Titan Sandbox';
         }
 
         $account = VirtualAccount::create([

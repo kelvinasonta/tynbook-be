@@ -3,11 +3,11 @@
 namespace Modules\Operations\Services;
 
 use Modules\Workspace\Models\Business;
-use Modules\Shared\Models\Tenant\Project;
-use Modules\Shared\Models\Tenant\ProjectComment;
-use Modules\Shared\Models\Tenant\ProjectMember;
-use Modules\Shared\Models\Tenant\ProjectMilestone;
-use Modules\Shared\Models\Tenant\ProjectTimeLog;
+use Modules\Operations\Models\Project;
+use Modules\Operations\Models\ProjectComment;
+use Modules\Operations\Models\ProjectMember;
+use Modules\Operations\Models\ProjectMilestone;
+use Modules\Operations\Models\ProjectTimeLog;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Notifications\Services\InAppNotificationService;

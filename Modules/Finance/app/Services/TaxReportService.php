@@ -7,6 +7,7 @@ use Modules\Invoicing\Models\Invoice;
 use Modules\Auth\Models\User;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Shared\Services\Money;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use Modules\Shared\Support\SpreadsheetExporter;
 use Carbon\Carbon;
@@ -226,10 +227,15 @@ class TaxReportService
         $whtByCustomer = array_values($whtCustomerMap);
         usort($whtByCustomer, fn ($a, $b) => $b['wht_kobo'] <=> $a['wht_kobo']);
 
+        $currency = strtoupper(trim((string) ($business->currency ?? 'NGN'))) ?: 'NGN';
+        $isNgnWorkspace = $currency === 'NGN';
+
         return [
             'period' => ['from_date' => $fromDate, 'to_date' => $toDate],
             'tax_profile' => [
                 'business_name' => $business->name,
+                'currency' => $currency,
+                'is_nigerian_workspace' => $isNgnWorkspace,
                 'tin' => $business->tin,
                 'rc_number' => $business->rc_number,
                 'tax_office' => $business->tax_office,
@@ -237,11 +243,14 @@ class TaxReportService
                 'default_vat_rate' => (float) $business->default_vat_rate,
                 'wht_agent' => (bool) ($business->wht_agent ?? true),
                 'default_wht_rate' => (float) $business->default_wht_rate,
-                'einvoice_mode' => $business->einvoice_mode ?? 'readiness',
-                'einvoice_provider' => $business->einvoice_provider,
-                'live_clearance_configured' => (bool) $business->has_einvoice_credentials
+                'einvoice_mode' => $isNgnWorkspace ? ($business->einvoice_mode ?? 'readiness') : 'disabled',
+                'einvoice_provider' => $isNgnWorkspace ? $business->einvoice_provider : null,
+                'live_clearance_configured' => $isNgnWorkspace
+                    && (bool) $business->has_einvoice_credentials
                     && in_array($business->einvoice_mode, ['sandbox', 'production'], true),
-                'disclaimer' => 'Calculations follow configured organization/line tax rates. Official government e-invoice clearance and statutory tax filings require direct submission via authorized NRS/FIRS or State IRS portals.',
+                'disclaimer' => $isNgnWorkspace
+                    ? 'Calculations follow configured organization/line tax rates. Official government e-invoice clearance and statutory tax filings require direct submission via authorized NRS/FIRS or State IRS portals.'
+                    : 'Calculations follow configured organization and line-item tax rates in '.$currency.'. Submit statutory tax returns directly to your local tax authority.',
             ],
             'totals' => $totals,
             'monthly_vat' => array_values($monthlyMap),
@@ -273,26 +282,28 @@ class TaxReportService
             'to_date' => $data['period']['to_date'] ?? null,
         ], $ipAddress);
 
-        $baseFilename = 'tynbook-tax-'.$reportType.'-'.now()->format('Y-m-d');
+        $baseFilename = PlatformBrand::slug().'-tax-'.$reportType.'-'.now()->format('Y-m-d');
 
-        return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Tax Report', $format, function ($out) use ($reportType, $data): void {
+        $currency = (string) ($data['tax_profile']['currency'] ?? strtoupper(trim((string) ($business->currency ?? 'NGN'))) ?: 'NGN');
+
+        return SpreadsheetExporter::downloadFromCsvWriter($baseFilename, 'Tax Report', $format, function ($out) use ($reportType, $data, $currency): void {
 
             if ($reportType === 'monthly_vat') {
                 fputcsv($out, [
                     'Month',
                     'Invoices Count',
-                    'Taxable Sales (NGN)',
-                    'Zero-Rated Sales (NGN)',
-                    'Exempt Sales (NGN)',
-                    'Non-Taxable / Exempt Sales (NGN)',
-                    'Output VAT Billed (NGN)',
-                    'Pro-Rata VAT Collected (NGN)',
-                    'WHT Deducted (NGN)',
-                    'Early Discounts (NGN)',
-                    'Late Fees (NGN)',
-                    'Net Payable (NGN)',
-                    'Effective Payable (NGN)',
-                    'Collected Cash (NGN)',
+                    "Taxable Sales ({$currency})",
+                    "Zero-Rated Sales ({$currency})",
+                    "Exempt Sales ({$currency})",
+                    "Non-Taxable / Exempt Sales ({$currency})",
+                    "Output VAT Billed ({$currency})",
+                    "Pro-Rata VAT Collected ({$currency})",
+                    "WHT Deducted ({$currency})",
+                    "Early Discounts ({$currency})",
+                    "Late Fees ({$currency})",
+                    "Net Payable ({$currency})",
+                    "Effective Payable ({$currency})",
+                    "Collected Cash ({$currency})",
                 ]);
                 foreach ($data['monthly_vat'] as $row) {
                     fputcsv($out, [
@@ -317,9 +328,9 @@ class TaxReportService
                     'Customer',
                     'Customer TIN',
                     'Invoices With WHT',
-                    'Total WHT Deducted (NGN)',
+                    "Total WHT Deducted ({$currency})",
                     'Credit Notes Received',
-                    'Pending WHT Credit Note (NGN)',
+                    "Pending WHT Credit Note ({$currency})",
                 ]);
                 foreach ($data['wht_by_customer'] as $row) {
                     fputcsv($out, [
@@ -338,25 +349,25 @@ class TaxReportService
                     'Status',
                     'Customer',
                     'Customer TIN',
-                    'Gross Subtotal (NGN)',
-                    'Discounts (NGN)',
-                    'Taxable Base (NGN)',
-                    'Zero-Rated Base (NGN)',
-                    'Exempt Base (NGN)',
-                    'Non-Taxable Base (NGN)',
+                    "Gross Subtotal ({$currency})",
+                    "Discounts ({$currency})",
+                    "Taxable Base ({$currency})",
+                    "Zero-Rated Base ({$currency})",
+                    "Exempt Base ({$currency})",
+                    "Non-Taxable Base ({$currency})",
                     'VAT Rate (%)',
-                    'VAT Amount (NGN)',
-                    'Pro-Rata VAT Collected (NGN)',
+                    "VAT Amount ({$currency})",
+                    "Pro-Rata VAT Collected ({$currency})",
                     'WHT Rate (%)',
                     'WHT Category',
-                    'WHT Deducted (NGN)',
+                    "WHT Deducted ({$currency})",
                     'WHT Credit Note #',
-                    'Early Discount (NGN)',
-                    'Late Fee (NGN)',
-                    'Net Payable (NGN)',
-                    'Effective Payable (NGN)',
-                    'Collected Cash (NGN)',
-                    'Balance Due (NGN)',
+                    "Early Discount ({$currency})",
+                    "Late Fee ({$currency})",
+                    "Net Payable ({$currency})",
+                    "Effective Payable ({$currency})",
+                    "Collected Cash ({$currency})",
+                    "Balance Due ({$currency})",
                     'E-Invoice Status',
                     'E-Invoice IRN',
                 ]);
