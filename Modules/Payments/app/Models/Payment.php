@@ -28,6 +28,7 @@ class Payment extends Model
         'method',
         'status',
         'reference',
+        'proof_document_uuid',
         'payer_name',
         'notes',
         'paid_at',

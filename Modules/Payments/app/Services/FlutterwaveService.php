@@ -4,6 +4,7 @@ namespace Modules\Payments\Services;
 
 use Illuminate\Support\Facades\Http;
 use Modules\Payments\Contracts\PaymentGatewayInterface;
+use Modules\Shared\Services\PlatformBrand;
 use Modules\Shared\Support\SecurityHelpers;
 use RuntimeException;
 use Throwable;
@@ -46,7 +47,7 @@ class FlutterwaveService implements PaymentGatewayInterface
 
     public function initializeCheckout(array $params): array
     {
-        $secret = trim((string) config('services.flutterwave.secret_key'));
+        $secret = trim((string) ($params['secret_key'] ?? config('services.flutterwave.secret_key')));
         if ($secret === '') {
             throw new RuntimeException('Flutterwave secret key is not configured.');
         }
@@ -58,6 +59,7 @@ class FlutterwaveService implements PaymentGatewayInterface
         $separator = str_contains($callbackUrl, '?') ? '&' : '?';
         $redirectUrl = $callbackUrl.$separator.'reference='.urlencode($reference).'&provider=flutterwave';
 
+        $brandName = PlatformBrand::name();
         $payload = [
             'tx_ref' => $reference,
             'amount' => $amountMajor,
@@ -65,11 +67,11 @@ class FlutterwaveService implements PaymentGatewayInterface
             'redirect_url' => $redirectUrl,
             'customer' => [
                 'email' => (string) $params['email'],
-                'name' => (string) ($params['customer_name'] ?? 'TynBook Customer'),
+                'name' => (string) ($params['customer_name'] ?? "{$brandName} Customer"),
             ],
             'customizations' => [
-                'title' => 'TynBook Billing',
-                'description' => 'TynBook Subscription & Invoice Payment',
+                'title' => (string) ($params['brand_title'] ?? "{$brandName} Billing"),
+                'description' => (string) ($params['description'] ?? "{$brandName} Subscription & Invoice Payment"),
             ],
             'meta' => array_merge($params['metadata'] ?? [], [
                 'reference' => $reference,
@@ -79,7 +81,7 @@ class FlutterwaveService implements PaymentGatewayInterface
         $planId = ($params['billing_cycle'] ?? 'monthly') === 'monthly'
             ? $this->planIdFor($params['plan'] ?? null)
             : null;
-        if ($planId !== null) {
+        if ($planId !== null && empty($params['secret_key'])) {
             $payload['payment_plan'] = $planId;
         }
 
@@ -118,9 +120,9 @@ class FlutterwaveService implements PaymentGatewayInterface
         ];
     }
 
-    public function verifyTransaction(string $reference, ?string $providerReference = null): array
+    public function verifyTransaction(string $reference, ?string $providerReference = null, ?string $secretKey = null): array
     {
-        $secret = trim((string) config('services.flutterwave.secret_key'));
+        $secret = trim((string) ($secretKey ?? config('services.flutterwave.secret_key')));
         if ($secret === '') {
             throw new RuntimeException('Flutterwave secret key is not configured.');
         }

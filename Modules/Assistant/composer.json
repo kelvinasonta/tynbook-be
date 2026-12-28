@@ -1,0 +1,28 @@
+{
+    "name": "nwidart/assistant",
+    "description": "AI Assistant & Copilot orchestration module",
+    "authors": [
+        {
+            "name": "TynBook",
+            "email": "dev@tynbook.com"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Assistant\\": "app/",
+            "Modules\\Assistant\\Database\\Factories\\": "database/factories/",
+            "Modules\\Assistant\\Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Modules\\Assistant\\Tests\\": "tests/"
+        }
+    }
+}

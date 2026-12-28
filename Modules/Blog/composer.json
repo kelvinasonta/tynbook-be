@@ -1,0 +1,15 @@
+{
+    "name": "nwidart/blog",
+    "description": "Modular blog publishing and SEO engine",
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Blog\\": "app/"
+        }
+    }
+}

@@ -22,7 +22,7 @@ class BankTransferMatchController extends Controller
     public function parse(ParseBankTransferRequest $request): JsonResponse
     {
         $business = $this->business($request);
-        $this->authorizeAnyPermission($request, $business, ['payments.create', 'payments.verify']);
+        $this->authorizeAnyPermission($request, $business, ['payments.create', 'payments.approve']);
 
         $dto = ParseBankTransferData::fromRequest($request->validated(), $request->file('statement_csv'));
         $results = $this->matcher->parseAndMatch($business, $dto->statement_csv, $dto->alerts_text);
@@ -36,7 +36,7 @@ class BankTransferMatchController extends Controller
     public function apply(ApplyBankTransferMatchesRequest $request): JsonResponse
     {
         $business = $this->business($request);
-        $this->authorizeAnyPermission($request, $business, ['payments.create', 'payments.verify']);
+        $this->authorizeAnyPermission($request, $business, ['payments.create', 'payments.approve']);
 
         $dto = ApplyBankTransferMatchesData::fromRequest($request->validated());
         $recorded = $this->matcher->applyMatches(

@@ -164,17 +164,27 @@ class PaystackWebhookService
                     }
                 }
 
-                if (! $business || ! isset($plans[$planId])) {
+                if (! $business || ! isset($plans[$planId]) || $planId === 'starter') {
                     return ['status' => 'not_found'];
                 }
 
                 $planConfig = $plans[$planId];
+                $rawCycle = strtolower(trim((string) ($metadata['billing_cycle'] ?? '')));
+                $billingPeriod = $rawCycle === 'annual' ? 'annual' : 'monthly';
+                $requiredKobo = $billingPeriod === 'annual'
+                    ? (int) ($planConfig['annual_price_kobo'] ?? ($planConfig['price_kobo'] * 10))
+                    : (int) $planConfig['price_kobo'];
+
+                if ($requiredKobo <= 0) {
+                    return ['status' => 'not_found'];
+                }
+
                 $subPayment = SubscriptionPayment::create([
                     'business_id' => $business->id,
                     'user_id' => isset($metadata['user_id']) ? (int) $metadata['user_id'] : $business->owner_id,
                     'plan' => $planId,
-                    'billing_period' => 'monthly',
-                    'amount_kobo' => $planConfig['price_kobo'],
+                    'billing_period' => $billingPeriod,
+                    'amount_kobo' => $requiredKobo,
                     'reference' => $reference,
                     'invoice_code' => $data['invoice_code'] ?? $data['invoice']['invoice_code'] ?? null,
                     'provider' => 'paystack',
@@ -464,12 +474,17 @@ class PaystackWebhookService
         $amountKobo = (int) ($data['amount'] ?? 0);
         $currency = strtoupper((string) ($data['currency'] ?? 'NGN'));
 
-        if ($reference === '' || $invoiceToken === '' || $amountKobo <= 0 || $currency !== 'NGN') {
+        if ($reference === '' || $invoiceToken === '' || $amountKobo <= 0) {
             return response()->json(['message' => 'Invalid webhook payload.'], 422);
         }
 
         if (! $invoice || ! $invoice->business) {
             return response()->json(['message' => 'Invoice not found.'], 404);
+        }
+
+        $expectedCurrency = strtoupper((string) ($invoice->business->currency ?: 'NGN'));
+        if ($currency !== $expectedCurrency) {
+            return response()->json(['message' => 'Unsupported currency for invoice workspace.'], 422);
         }
 
         if (! ($this->entitlements->planFor($invoice->business)['paystack_webhook'] ?? false) && empty($invoice->business->paystack_secret_key)) {
@@ -481,7 +496,10 @@ class PaystackWebhookService
         $outcome = DB::transaction(function () use ($invoice, $reference, $amountKobo, $data): array {
             $lockedInvoice = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
 
-            if (Payment::where('business_id', $lockedInvoice->business_id)->where('reference', $reference)->exists()) {
+            if (Payment::where('business_id', $lockedInvoice->business_id)
+                ->where('reference', $reference)
+                ->where('status', Payment::STATUS_CONFIRMED)
+                ->exists()) {
                 return ['status' => 'already_processed'];
             }
 

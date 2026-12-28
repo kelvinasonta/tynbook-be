@@ -1,0 +1,11 @@
+{
+    "name": "Assistant",
+    "alias": "assistant",
+    "description": "AI Assistant (Judith) and unified web/WhatsApp Copilot orchestration module.",
+    "keywords": [],
+    "priority": 0,
+    "providers": [
+        "Modules\\Assistant\\Providers\\AssistantServiceProvider"
+    ],
+    "files": []
+}

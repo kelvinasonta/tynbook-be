@@ -15,6 +15,7 @@ use Modules\Payments\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use InvalidArgumentException;
 
 class PaymentController extends Controller
 {
@@ -80,14 +81,18 @@ class PaymentController extends Controller
             return response()->json(['message' => 'Payment has already been processed.'], 422);
         }
 
-        $result = $action->execute(
-            $business,
-            $payment,
-            $request->user(),
-            (bool) $request->validated('approve'),
-            $request->input('frontend_url'),
-            $request->ip(),
-        );
+        try {
+            $result = $action->execute(
+                $business,
+                $payment,
+                $request->user(),
+                (bool) $request->validated('approve'),
+                $request->input('frontend_url'),
+                $request->ip(),
+            );
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         return response()->json($result);
     }
