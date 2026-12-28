@@ -3,8 +3,9 @@
 namespace Modules\Payments\Actions;
 
 use Modules\Invoicing\Models\Invoice;
-use Modules\Payments\Models\Payment;
 use Modules\Invoicing\Services\InvoiceService;
+use Modules\Payments\Events\TransferProofSubmittedEvent;
+use Modules\Payments\Models\Payment;
 
 class SubmitTransferProofAction
 {
@@ -17,7 +18,7 @@ class SubmitTransferProofAction
      */
     public function execute(Invoice $invoice, array $validated): Payment
     {
-        return $this->invoiceService->recordPayment(
+        $payment = $this->invoiceService->recordPayment(
             $invoice,
             [
                 ...$validated,
@@ -25,5 +26,9 @@ class SubmitTransferProofAction
             ],
             Payment::STATUS_PENDING
         );
+
+        TransferProofSubmittedEvent::dispatch($invoice, $payment);
+
+        return $payment;
     }
 }

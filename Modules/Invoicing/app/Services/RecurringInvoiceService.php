@@ -9,6 +9,7 @@ use Modules\Documents\Services\PdfDocumentService;
 use Modules\Documents\Services\DocumentTemplateService;
 
 use Modules\Shared\Services\AuditLogger;
+use Modules\Subscription\Services\EntitlementService;
 
 use Modules\Auth\Exceptions\CreditLimitException;
 use Modules\Invoicing\Jobs\GenerateRecurringInvoiceJob;
@@ -35,6 +36,7 @@ class RecurringInvoiceService
         private readonly DocumentTemplateService $templates,
         private readonly PdfDocumentService $pdfService,
         private readonly AuditLogger $audit,
+        private readonly EntitlementService $entitlements,
     ) {}
 
     public function computeNextBillingDate(
@@ -130,6 +132,24 @@ class RecurringInvoiceService
             } elseif ($effectiveMode === CreditLimitService::MODE_OWNER_APPROVAL) {
                 $payload['request_owner_approval'] = true;
                 $payload['credit_override_reason'] = 'Recurring billing exceeded customer credit limit; awaiting owner approval';
+            }
+
+            if (! $this->entitlements->canUseRecurringInvoices($business)) {
+                $planName = (string) ($this->entitlements->planFor($business)['name'] ?? 'current');
+                $locked->update([
+                    'last_error' => "Recurring invoices are not available on your {$planName} plan.",
+                ]);
+
+                return ['invoice' => null, 'created' => false, 'period_key' => $periodKey];
+            }
+
+            if (! $this->entitlements->canCreateInvoice($business)) {
+                $planName = (string) ($this->entitlements->planFor($business)['name'] ?? 'current');
+                $locked->update([
+                    'last_error' => "Monthly invoice limit reached on your {$planName} plan.",
+                ]);
+
+                return ['invoice' => null, 'created' => false, 'period_key' => $periodKey];
             }
 
             try {
@@ -442,7 +462,9 @@ class RecurringInvoiceService
                 $subject,
                 $safeBody,
                 $pdfBytes,
-                strtolower($invoice->invoice_number).'.pdf'
+                strtolower($invoice->invoice_number).'.pdf',
+                'recurring_invoice_notice',
+                ['billing_cycle' => ucfirst((string) ($schedule->frequency ?? 'recurring'))],
             ));
         } catch (Throwable $e) {
             $mailStatus = ChaserLog::STATUS_FAILED;

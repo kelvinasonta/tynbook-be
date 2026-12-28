@@ -50,7 +50,11 @@ class Milestone2And3Test extends TestCase
     {
         Queue::fake();
 
-        [, $business, $customer] = $this->createBusinessWithCustomer();
+        [$user, $business, $customer] = $this->createBusinessWithCustomer([
+            'plan' => 'business',
+            'plan_renews_at' => now()->addMonth(),
+        ]);
+        $user->forceFill(['plan' => 'business', 'plan_renews_at' => now()->addMonth()])->save();
 
         ChaserRule::create([
             'business_id' => $business->id,
@@ -111,7 +115,11 @@ class Milestone2And3Test extends TestCase
             ], 200),
         ]);
 
-        [, $business, $customer] = $this->createBusinessWithCustomer();
+        [$user, $business, $customer] = $this->createBusinessWithCustomer([
+            'plan' => 'business',
+            'plan_renews_at' => now()->addMonth(),
+        ]);
+        $user->forceFill(['plan' => 'business', 'plan_renews_at' => now()->addMonth()])->save();
 
         foreach (['whatsapp', 'sms', 'email'] as $idx => $channel) {
             ChaserRule::create([

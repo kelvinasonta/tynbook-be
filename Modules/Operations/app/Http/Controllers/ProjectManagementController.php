@@ -2,11 +2,18 @@
 
 namespace Modules\Operations\Http\Controllers;
 
-use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
-use Modules\Operations\Services\ProjectManagementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Operations\Data\OperationsPayloadData;
+use Modules\Operations\Http\Requests\AssignProjectMemberRequest;
+use Modules\Operations\Http\Requests\ImportProjectTimeLogsRequest;
+use Modules\Operations\Http\Requests\StoreProjectCommentRequest;
+use Modules\Operations\Http\Requests\StoreProjectMilestoneRequest;
+use Modules\Operations\Http\Requests\StoreProjectTimeLogRequest;
+use Modules\Operations\Http\Requests\UpdateProjectMilestoneRequest;
+use Modules\Operations\Services\ProjectManagementService;
+use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -18,20 +25,16 @@ class ProjectManagementController extends Controller
         private readonly ProjectManagementService $pm,
     ) {}
 
-    public function assignMember(Request $request, int $projectId): JsonResponse
+    public function assignMember(AssignProjectMemberRequest $request, int $projectId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.edit');
 
-        $data = $request->validate([
-            'user_id' => ['required', 'integer', 'min:1'],
-            'role' => ['nullable', 'in:lead,member,viewer'],
-            'hourly_rate_kobo' => ['nullable', 'integer', 'min:0'],
-        ]);
+        $data = OperationsPayloadData::fromRequest($request->validated());
 
         return response()->json([
-            'project' => $this->pm->assignMember($business, $request->user(), $projectId, $data, $request->ip()),
+            'project' => $this->pm->assignMember($business, $request->user(), $projectId, $data->attributes, $request->ip()),
         ], 201);
     }
 
@@ -46,34 +49,29 @@ class ProjectManagementController extends Controller
         ]);
     }
 
-    public function storeMilestone(Request $request, int $projectId): JsonResponse
+    public function storeMilestone(StoreProjectMilestoneRequest $request, int $projectId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.edit');
 
-        $data = $request->validate([
-            'title' => ['required', 'string', 'max:160'],
-            'due_date' => ['nullable', 'date'],
-        ]);
+        $data = OperationsPayloadData::fromRequest($request->validated());
 
         return response()->json([
-            'project' => $this->pm->createMilestone($business, $request->user(), $projectId, $data),
+            'project' => $this->pm->createMilestone($business, $request->user(), $projectId, $data->attributes),
         ], 201);
     }
 
-    public function updateMilestone(Request $request, int $projectId, int $milestoneId): JsonResponse
+    public function updateMilestone(UpdateProjectMilestoneRequest $request, int $projectId, int $milestoneId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.edit');
 
-        $data = $request->validate([
-            'status' => ['required', 'in:open,completed'],
-        ]);
+        $data = OperationsPayloadData::fromRequest($request->validated());
 
         return response()->json([
-            'project' => $this->pm->toggleMilestone($business, $request->user(), $projectId, $milestoneId, $data['status']),
+            'project' => $this->pm->toggleMilestone($business, $request->user(), $projectId, $milestoneId, (string) $data->attributes['status']),
         ]);
     }
 
@@ -88,23 +86,16 @@ class ProjectManagementController extends Controller
         ]);
     }
 
-    public function storeTimeLog(Request $request, int $projectId): JsonResponse
+    public function storeTimeLog(StoreProjectTimeLogRequest $request, int $projectId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.edit');
 
-        $data = $request->validate([
-            'task_id' => ['nullable', 'integer', 'min:1'],
-            'user_id' => ['nullable', 'integer', 'min:1'],
-            'hours' => ['required', 'numeric', 'gt:0', 'max:24'],
-            'logged_date' => ['nullable', 'date'],
-            'is_billable' => ['sometimes', 'boolean'],
-            'description' => ['nullable', 'string', 'max:255'],
-        ]);
+        $data = OperationsPayloadData::fromRequest($request->validated());
 
         return response()->json([
-            'project' => $this->pm->logTime($business, $request->user(), $projectId, $data),
+            'project' => $this->pm->logTime($business, $request->user(), $projectId, $data->attributes),
         ], 201);
     }
 
@@ -119,18 +110,16 @@ class ProjectManagementController extends Controller
         ]);
     }
 
-    public function storeComment(Request $request, int $projectId): JsonResponse
+    public function storeComment(StoreProjectCommentRequest $request, int $projectId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.create');
 
-        $data = $request->validate([
-            'body' => ['required', 'string', 'max:2000'],
-        ]);
+        $data = OperationsPayloadData::fromRequest($request->validated());
 
         return response()->json([
-            'project' => $this->pm->addComment($business, $request->user(), $projectId, $data['body']),
+            'project' => $this->pm->addComment($business, $request->user(), $projectId, (string) $data->attributes['body']),
         ], 201);
     }
 
@@ -152,20 +141,16 @@ class ProjectManagementController extends Controller
         return $this->pm->exportMembersCsv($business, $request->user(), $projectId, $request->ip(), (string) $request->query('format', 'csv'));
     }
 
-    public function importTimeLogs(Request $request, int $projectId): JsonResponse
+    public function importTimeLogs(ImportProjectTimeLogsRequest $request, int $projectId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'operations');
         $this->authorizePermission($request, $business, 'operations.edit');
 
-        $request->validate([
-            'file' => ['required_without:csv', 'file', 'max:2048'],
-            'csv' => ['required_without:file', 'string', 'max:500000'],
-        ]);
-
-        $csvContent = $request->hasFile('file')
-            ? (string) file_get_contents((string) $request->file('file')->getRealPath())
-            : (string) $request->input('csv', '');
+        $validated = $request->validated();
+        $csvContent = isset($validated['file'])
+            ? (string) file_get_contents((string) $validated['file']->getRealPath())
+            : (string) ($validated['csv'] ?? '');
 
         $result = $this->pm->importTimeLogsCsv($business, $request->user(), $projectId, $csvContent, $request->ip());
 

@@ -48,7 +48,11 @@ class SubscribePlanAction
         $previous = $business->plan;
 
         if ($normalizedPlan === 'starter') {
-            $updatedBusiness = $this->paystack->cancelSubscription($business, 'starter', true);
+            try {
+                $updatedBusiness = $this->paystack->cancelSubscription($business, 'starter', true);
+            } catch (\RuntimeException $e) {
+                abort(502, $e->getMessage());
+            }
 
             $this->audit->log($updatedBusiness, $actor, 'subscription.changed', $updatedBusiness, [
                 'from' => $previous,

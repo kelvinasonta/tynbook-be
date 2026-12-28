@@ -128,6 +128,21 @@ class DecideExpenseAction
                     'decision_note' => $decisionNote,
                 ]
             );
+
+            $requester = \Modules\Auth\Models\User::find($expense->created_by);
+            if ($requester && $requester->id !== $actor->id) {
+                \Modules\Finance\Events\ExpenseDecidedEvent::dispatch(
+                    $business,
+                    (string) $expense->expense_number,
+                    (string) $expense->title,
+                    (int) $expense->amount_kobo,
+                    (string) ($expense->entry_type ?? 'expense'),
+                    $actor,
+                    $requester,
+                    strtolower($statusLabel),
+                    $decisionNote,
+                );
+            }
         }
 
         $this->notifications->pulse($business, "expense.{$targetStatus}", [

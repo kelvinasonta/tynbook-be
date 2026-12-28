@@ -16,7 +16,7 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::post('/templates/{template}/preview', [DocumentTemplateController::class, 'preview']);
 
     Route::get('/documents', [DocumentVaultController::class, 'index']);
-    Route::post('/documents', [DocumentVaultController::class, 'store']);
+    Route::post('/documents', [DocumentVaultController::class, 'store'])->middleware('throttle:30,1');
     Route::get('/documents/{documentId}/download', [DocumentVaultController::class, 'download']);
     Route::delete('/documents/{documentId}', [DocumentVaultController::class, 'destroy']);
 

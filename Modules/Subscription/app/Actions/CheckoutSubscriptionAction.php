@@ -41,7 +41,11 @@ class CheckoutSubscriptionAction
             }
 
             $immediate = ! $this->paystack->isConfigured();
-            $updatedBusiness = $this->paystack->cancelSubscription($business, 'starter', $immediate);
+            try {
+                $updatedBusiness = $this->paystack->cancelSubscription($business, 'starter', $immediate);
+            } catch (\RuntimeException $e) {
+                abort(502, $e->getMessage());
+            }
 
             $this->audit->log($updatedBusiness, $actor, 'subscription.downgraded', $updatedBusiness, [
                 'from' => $previous,

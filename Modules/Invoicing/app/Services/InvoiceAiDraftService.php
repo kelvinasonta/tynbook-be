@@ -6,6 +6,8 @@ use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Modules\Customers\Models\Customer;
+use Modules\Invoicing\Actions\QueryAiGroundingDataAction;
+use Modules\Invoicing\Data\DraftInvoiceAiData;
 use Modules\Invoicing\Models\CatalogItem;
 use Modules\Invoicing\Models\Invoice;
 use Modules\Shared\Services\AiGatewayService;
@@ -15,6 +17,7 @@ class InvoiceAiDraftService
 {
     public function __construct(
         private readonly AiGatewayService $ai,
+        private readonly QueryAiGroundingDataAction $groundingQueries,
     ) {}
 
     /**
@@ -24,27 +27,22 @@ class InvoiceAiDraftService
      */
     public function draftFromPrompt(
         Business $business,
-        string $prompt,
+        DraftInvoiceAiData|string $prompt,
         ?string $defaultDocumentType = null,
         ?string $timezone = null
     ): array {
-        $cleanPrompt = trim($prompt);
-        $tz = $this->resolveTimezone($timezone);
+        $data = $prompt instanceof DraftInvoiceAiData
+            ? $prompt
+            : new DraftInvoiceAiData(trim($prompt), $defaultDocumentType, $timezone);
+
+        $cleanPrompt = $data->prompt;
+        $tz = $this->resolveTimezone($data->timezone);
         $today = Carbon::now($tz)->startOfDay();
+        $defaultDocumentType = $data->documentType;
 
         // Grounding context: ZERO PII (no emails, phones, addresses, TINs, bank details)
-        $customers = Customer::query()
-            ->where('business_id', $business->id)
-            ->orderBy('name')
-            ->limit(100)
-            ->get(['id', 'uuid', 'name', 'company_name', 'payment_terms_days']);
-
-        $catalogItems = CatalogItem::query()
-            ->where('business_id', $business->id)
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->limit(100)
-            ->get(['id', 'uuid', 'name', 'description', 'unit_price_kobo', 'tax_treatment', 'default_tax_rate', 'hsn_sac_code']);
+        $customers = $this->groundingQueries->customersFor($business);
+        $catalogItems = $this->groundingQueries->activeCatalogItemsFor($business);
 
         $defaultVat = $business->vat_registered
             ? (float) ($business->default_vat_rate ?? 7.5)

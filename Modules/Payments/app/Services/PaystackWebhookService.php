@@ -214,6 +214,8 @@ class PaystackWebhookService
             'reference' => $reference,
         ], $request->ip());
 
+        \Modules\Subscription\Events\SubscriptionActivatedEvent::dispatch($updatedBusiness, $subPayment);
+
         return response()->json([
             'status' => 'processed',
             'subscription_payment_id' => $subPayment->id,
@@ -301,6 +303,8 @@ class PaystackWebhookService
             'plan_renews_at' => $updated->plan_renews_at?->toIso8601String(),
         ], $request->ip());
 
+        \Modules\Subscription\Events\SubscriptionCancelledEvent::dispatch($updated, (string) ($updated->plan ?? 'growth'));
+
         return response()->json(['status' => 'processed']);
     }
 
@@ -336,6 +340,11 @@ class PaystackWebhookService
             'subscription_status' => $updated->subscription_status,
             'grace_ends_at' => $updated->grace_ends_at?->toIso8601String(),
         ], $request->ip());
+
+        \Modules\Subscription\Events\SubscriptionPaymentFailedEvent::dispatch(
+            $updated,
+            isset($data['amount']) ? (int) $data['amount'] : null,
+        );
 
         return response()->json([
             'status' => 'processed',

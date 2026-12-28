@@ -37,8 +37,9 @@ class SyncExternalContactsAction
         $limit = $this->entitlements->planFor($business)['customers_limit'] ?? null;
 
         DB::transaction(function () use ($business, $contacts, $limit, &$imported, &$skipped): void {
+            $lockedBusiness = Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
             $remainingSlots = $limit !== null
-                ? max(0, (int) $limit - $business->customers()->count())
+                ? max(0, (int) $limit - $lockedBusiness->customers()->count())
                 : null;
 
             foreach ($contacts as $c) {

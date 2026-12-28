@@ -193,9 +193,13 @@ class WorkflowEngineService
                             $to = (string) $context['recipient_email'];
                             if (filter_var($to, FILTER_VALIDATE_EMAIL)) {
                                 $msg = $this->interpolate((string) ($action['body'] ?? "Automated notice from {$business->name}"), $context);
-                                Mail::raw($msg, function ($mail) use ($to, $rule): void {
-                                    $mail->to($to)->subject($rule->name);
-                                });
+                                \Modules\Workspace\Events\WorkflowEmailRequestedEvent::dispatch(
+                                    $business,
+                                    $to,
+                                    $rule->name,
+                                    $event,
+                                    $msg,
+                                );
                                 $summaries[] = "email:{$to}";
                             }
                         } catch (Throwable) {

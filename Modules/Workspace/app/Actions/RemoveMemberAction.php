@@ -40,5 +40,13 @@ class RemoveMemberAction
         $this->audit->log($business, $actor, 'team.member_removed', $target, [
             'email' => $target->email,
         ], $ip);
+
+        \Modules\Workspace\Events\TeamMemberUpdatedEvent::dispatch(
+            $business,
+            $actor,
+            $target,
+            'Your workspace membership was removed',
+            true,
+        );
     }
 }

@@ -158,8 +158,17 @@ class AdminPlatformController extends Controller
             $updates['is_super_admin'] = (bool) $validated['is_super_admin'];
         }
 
+        $wasSuspended = (bool) $user->is_suspended;
+
         if ($updates !== []) {
             $user->forceFill($updates)->save();
+        }
+
+        if (
+            array_key_exists('is_suspended', $updates)
+            && $updates['is_suspended'] !== $wasSuspended
+        ) {
+            \Modules\Auth\Events\AccountStatusChangedEvent::dispatch($user->fresh(), (bool) $updates['is_suspended']);
         }
 
         return response()->json([
@@ -638,6 +647,13 @@ class AdminPlatformController extends Controller
                 'status' => $ticket->fresh()->status,
             ], $request->ip());
         }
+
+        \Modules\Documents\Events\SupportTicketRepliedEvent::dispatch(
+            $ticket->fresh(['business', 'user']),
+            $admin,
+            $validated['message'],
+            true,
+        );
 
         return response()->json([
             'reply' => $reply->load('user:id,name,email'),

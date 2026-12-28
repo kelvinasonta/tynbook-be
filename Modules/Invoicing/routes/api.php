@@ -47,6 +47,7 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/invoices/export/csv', [InvoiceController::class, 'exportCsv']);
     Route::post('/invoices/import/inspect', [InvoiceController::class, 'inspectImport']);
     Route::post('/invoices/import', [InvoiceController::class, 'import']);
+    Route::post('/invoices/bulk-delete-drafts', [InvoiceController::class, 'bulkDestroyDrafts']);
     Route::post('/invoices/ai/draft', [InvoiceAiController::class, 'draft'])->middleware('throttle:20,1');
     Route::post('/invoices', [InvoiceController::class, 'store']);
     Route::get('/invoices/{invoice}', [InvoiceController::class, 'show']);
@@ -77,6 +78,7 @@ Route::middleware(['auth:sanctum', 'verified_api'])->group(function (): void {
     Route::get('/quotes', [QuoteController::class, 'index']);
     Route::post('/quotes/import/inspect', [QuoteController::class, 'inspectImport']);
     Route::post('/quotes/import', [QuoteController::class, 'import']);
+    Route::post('/quotes/bulk-delete-drafts', [QuoteController::class, 'bulkDestroyDrafts']);
     Route::post('/quotes', [QuoteController::class, 'store']);
     Route::get('/quotes/{quote}', [QuoteController::class, 'show']);
     Route::post('/quotes/{quote}/send', [QuoteController::class, 'send']);

@@ -7,26 +7,27 @@ use Modules\Inventory\Actions\CreateInventoryItemAction;
 use Modules\Inventory\Actions\CreatePurchaseOrderAction;
 use Modules\Inventory\Actions\CreateSupplierAction;
 use Modules\Inventory\Actions\CreateWarehouseAction;
+use Modules\Inventory\Actions\QueryWmsAction;
 use Modules\Inventory\Actions\ReceivePurchaseOrderAction;
+use Modules\Inventory\Data\InventoryPayloadData;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Inventory\Http\Requests\AdjustStockRequest;
 use Modules\Inventory\Http\Requests\ReceivePurchaseOrderRequest;
+use Modules\Inventory\Http\Requests\ReceiveStockTransferRequest;
+use Modules\Inventory\Http\Requests\StartStockCountRequest;
 use Modules\Inventory\Http\Requests\StoreInventoryItemRequest;
 use Modules\Inventory\Http\Requests\StorePurchaseOrderRequest;
+use Modules\Inventory\Http\Requests\StoreSalesReturnRequest;
+use Modules\Inventory\Http\Requests\StoreStockTransferRequest;
 use Modules\Inventory\Http\Requests\StoreSupplierRequest;
+use Modules\Inventory\Http\Requests\StoreUomConversionRequest;
+use Modules\Inventory\Http\Requests\StoreUomRequest;
+use Modules\Inventory\Http\Requests\StoreWarehouseBinRequest;
 use Modules\Inventory\Http\Requests\StoreWarehouseRequest;
-use Modules\Shared\Models\Tenant\DeliveryNote;
-use Modules\Shared\Models\Tenant\InventoryItem;
-use Modules\Shared\Models\Tenant\InventoryLot;
-use Modules\Shared\Models\Tenant\InventorySerial;
-use Modules\Shared\Models\Tenant\InventoryUom;
-use Modules\Shared\Models\Tenant\InventoryUomConversion;
-use Modules\Shared\Models\Tenant\SalesReturn;
-use Modules\Shared\Models\Tenant\StockCount;
-use Modules\Shared\Models\Tenant\StockMovement;
-use Modules\Shared\Models\Tenant\StockTransfer;
-use Modules\Shared\Models\Tenant\WarehouseBin;
+use Modules\Inventory\Http\Requests\SubmitStockCountRequest;
+use Modules\Inventory\Http\Requests\ThreeWayMatchPurchaseOrderRequest;
+use Modules\Inventory\Http\Requests\UpdateInventorySettingsRequest;
 use Modules\Inventory\Services\EnterpriseWmsService;
 use Modules\Inventory\Services\InventoryCostingService;
 use Modules\Inventory\Services\InventoryService;
@@ -45,6 +46,7 @@ class InventoryController extends Controller
         private readonly StockTransferService $transfers,
         private readonly ProcurementService $procurement,
         private readonly EnterpriseWmsService $wms,
+        private readonly QueryWmsAction $wmsQueries,
     ) {}
 
     public function overview(Request $request): JsonResponse
@@ -201,23 +203,15 @@ class InventoryController extends Controller
         return response()->json(['settings' => $this->costing->getSettings()]);
     }
 
-    public function updateSettings(Request $request): JsonResponse
+    public function updateSettings(UpdateInventorySettingsRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.manage');
 
-        $data = $request->validate([
-            'default_costing_method' => ['sometimes', 'in:wac,fifo'],
-            'oversell_policy' => ['sometimes', 'in:block,warn'],
-            'require_po_approval' => ['sometimes', 'boolean'],
-            'auto_reserve_on_order_confirm' => ['sometimes', 'boolean'],
-        ]);
+        $settings = $this->wmsQueries->updateSettings(InventoryPayloadData::fromRequest($request->validated()));
 
-        $settings = $this->costing->getSettings();
-        $settings->update($data);
-
-        return response()->json(['settings' => $settings->fresh()]);
+        return response()->json(['settings' => $settings]);
     }
 
     public function itemLedger(Request $request, int $itemId): JsonResponse
@@ -226,16 +220,7 @@ class InventoryController extends Controller
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.view');
 
-        $item = InventoryItem::with(['balances.warehouse:id,name,code', 'lots', 'serials'])->findOrFail($itemId);
-        $movements = StockMovement::where('inventory_item_id', $itemId)
-            ->latest('id')
-            ->limit(200)
-            ->get();
-
-        return response()->json([
-            'item' => $item,
-            'movements' => $movements,
-        ]);
+        return response()->json($this->wmsQueries->itemLedger($itemId));
     }
 
     public function listBins(Request $request, int $warehouseId): JsonResponse
@@ -245,25 +230,19 @@ class InventoryController extends Controller
         $this->authorizePermission($request, $business, 'inventory.view');
 
         return response()->json([
-            'bins' => WarehouseBin::where('warehouse_id', $warehouseId)->orderBy('code')->get(),
+            'bins' => $this->wmsQueries->listBins($warehouseId),
         ]);
     }
 
-    public function storeBin(Request $request, int $warehouseId): JsonResponse
+    public function storeBin(StoreWarehouseBinRequest $request, int $warehouseId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.manage');
 
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:32'],
-            'name' => ['required', 'string', 'max:80'],
-            'aisle' => ['nullable', 'string', 'max:32'],
-            'rack' => ['nullable', 'string', 'max:32'],
-            'shelf' => ['nullable', 'string', 'max:32'],
-        ]);
+        $data = InventoryPayloadData::fromRequest($request->validated());
 
-        return response()->json(['bin' => $this->wms->createBin($warehouseId, $data)], 201);
+        return response()->json(['bin' => $this->wms->createBin($warehouseId, $data->attributes)], 201);
     }
 
     public function listTransfers(Request $request): JsonResponse
@@ -272,33 +251,19 @@ class InventoryController extends Controller
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.view');
 
-        $transfers = StockTransfer::with(['fromWarehouse:id,name,code', 'toWarehouse:id,name,code', 'items.item:id,sku,name,unit'])
-            ->latest('id')
-            ->limit(200)
-            ->get();
-
-        return response()->json(['transfers' => $transfers]);
+        return response()->json(['transfers' => $this->wmsQueries->listTransfers()]);
     }
 
-    public function storeTransfer(Request $request): JsonResponse
+    public function storeTransfer(StoreStockTransferRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.transfer');
 
-        $data = $request->validate([
-            'from_warehouse_id' => ['required', 'integer', 'min:1'],
-            'to_warehouse_id' => ['required', 'integer', 'min:1'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-            'dispatch_immediately' => ['sometimes', 'boolean'],
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.inventory_item_id' => ['required', 'integer', 'min:1'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
-            'items.*.lot_number' => ['nullable', 'string', 'max:64'],
-        ]);
+        $data = InventoryPayloadData::fromRequest($request->validated());
 
         try {
-            $transfer = $this->transfers->createTransfer($business, $request->user(), $data, $request->ip());
+            $transfer = $this->transfers->createTransfer($business, $request->user(), $data->attributes, $request->ip());
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -321,20 +286,16 @@ class InventoryController extends Controller
         return response()->json(['transfer' => $transfer]);
     }
 
-    public function receiveTransfer(Request $request, int $transferId): JsonResponse
+    public function receiveTransfer(ReceiveStockTransferRequest $request, int $transferId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.transfer');
 
-        $data = $request->validate([
-            'items' => ['nullable', 'array', 'min:1'],
-            'items.*.transfer_item_id' => ['required', 'integer', 'min:1'],
-            'items.*.quantity_received' => ['required', 'numeric', 'min:0'],
-        ]);
+        $data = InventoryPayloadData::fromRequest($request->validated());
 
         try {
-            $transfer = $this->transfers->receiveTransfer($business, $request->user(), $transferId, $data['items'] ?? null, $request->ip());
+            $transfer = $this->transfers->receiveTransfer($business, $request->user(), $transferId, $data->attributes['items'] ?? null, $request->ip());
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -372,22 +333,15 @@ class InventoryController extends Controller
         return response()->json(['purchase_order' => $po]);
     }
 
-    public function threeWayMatchPurchaseOrder(Request $request, int $poId): JsonResponse
+    public function threeWayMatchPurchaseOrder(ThreeWayMatchPurchaseOrderRequest $request, int $poId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.edit');
 
-        $data = $request->validate([
-            'bill_id' => ['nullable', 'integer', 'min:1'],
-            'waive_variance' => ['sometimes', 'boolean'],
-            'bill_lines' => ['nullable', 'array'],
-            'bill_lines.*.purchase_order_item_id' => ['required', 'integer', 'min:1'],
-            'bill_lines.*.quantity_billed' => ['required', 'numeric', 'min:0'],
-            'bill_lines.*.unit_cost_kobo' => ['required', 'integer', 'min:0'],
-        ]);
+        $data = InventoryPayloadData::fromRequest($request->validated());
 
-        return response()->json($this->procurement->threeWayMatch($business, $request->user(), $poId, $data, $request->ip()));
+        return response()->json($this->procurement->threeWayMatch($business, $request->user(), $poId, $data->attributes, $request->ip()));
     }
 
     public function listStockCounts(Request $request): JsonResponse
@@ -397,45 +351,33 @@ class InventoryController extends Controller
         $this->authorizePermission($request, $business, 'inventory.view');
 
         return response()->json([
-            'stock_counts' => StockCount::with(['warehouse:id,name,code', 'items.item:id,sku,name,unit'])->latest('id')->limit(100)->get(),
+            'stock_counts' => $this->wmsQueries->listStockCounts(),
         ]);
     }
 
-    public function startStockCount(Request $request): JsonResponse
+    public function startStockCount(StartStockCountRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.adjust_stock');
 
-        $data = $request->validate([
-            'warehouse_id' => ['required', 'integer', 'min:1'],
-            'scope' => ['nullable', 'in:full,category,abc'],
-            'scope_value' => ['nullable', 'string', 'max:80'],
-            'blind_mode' => ['sometimes', 'boolean'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-        ]);
+        $data = InventoryPayloadData::fromRequest($request->validated());
 
         return response()->json([
-            'stock_count' => $this->wms->startStockCount($business, $request->user(), $data, $request->ip()),
+            'stock_count' => $this->wms->startStockCount($business, $request->user(), $data->attributes, $request->ip()),
         ], 201);
     }
 
-    public function submitStockCount(Request $request, int $countId): JsonResponse
+    public function submitStockCount(SubmitStockCountRequest $request, int $countId): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.adjust_stock');
 
-        $data = $request->validate([
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.stock_count_item_id' => ['required', 'integer', 'min:1'],
-            'items.*.counted_quantity' => ['required', 'numeric', 'min:0'],
-            'items.*.reason_code' => ['nullable', 'in:damaged,shrinkage,expired,found,opening_balance,recount'],
-            'items.*.notes' => ['nullable', 'string', 'max:255'],
-        ]);
+        $data = InventoryPayloadData::fromRequest($request->validated());
 
         try {
-            $stockCount = $this->wms->submitStockCount($countId, $data['items']);
+            $stockCount = $this->wms->submitStockCount($countId, $data->attributes['items']);
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -464,13 +406,7 @@ class InventoryController extends Controller
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.view');
 
-        $lots = InventoryLot::with(['item:id,sku,name,unit', 'warehouse:id,name,code'])
-            ->where('quantity_on_hand', '>', 0)
-            ->orderByRaw('expires_at IS NULL, expires_at ASC')
-            ->limit(300)
-            ->get();
-
-        return response()->json(['lots' => $lots]);
+        return response()->json(['lots' => $this->wmsQueries->listLots()]);
     }
 
     public function listSerials(Request $request): JsonResponse
@@ -480,7 +416,7 @@ class InventoryController extends Controller
         $this->authorizePermission($request, $business, 'inventory.view');
 
         return response()->json([
-            'serials' => InventorySerial::with(['item:id,sku,name,unit', 'warehouse:id,name,code'])->latest('id')->limit(300)->get(),
+            'serials' => $this->wmsQueries->listSerials(),
         ]);
     }
 
@@ -491,7 +427,7 @@ class InventoryController extends Controller
         $this->authorizePermission($request, $business, 'inventory.view');
 
         return response()->json([
-            'delivery_notes' => DeliveryNote::with(['warehouse:id,name,code', 'items.item:id,sku,name,unit'])->latest('id')->limit(200)->get(),
+            'delivery_notes' => $this->wmsQueries->listDeliveryNotes(),
         ]);
     }
 
@@ -502,31 +438,20 @@ class InventoryController extends Controller
         $this->authorizePermission($request, $business, 'inventory.view');
 
         return response()->json([
-            'sales_returns' => SalesReturn::with(['warehouse:id,name,code', 'items.item:id,sku,name,unit'])->latest('id')->limit(200)->get(),
+            'sales_returns' => $this->wmsQueries->listSalesReturns(),
         ]);
     }
 
-    public function storeSalesReturn(Request $request): JsonResponse
+    public function storeSalesReturn(StoreSalesReturnRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.edit');
 
-        $data = $request->validate([
-            'warehouse_id' => ['required', 'integer', 'min:1'],
-            'sales_order_id' => ['nullable', 'integer', 'min:1'],
-            'invoice_id' => ['nullable', 'integer', 'min:1'],
-            'customer_id' => ['nullable', 'integer', 'min:1'],
-            'reason' => ['nullable', 'string', 'max:255'],
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.inventory_item_id' => ['required', 'integer', 'min:1'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
-            'items.*.disposition' => ['nullable', 'in:restock,damaged'],
-            'items.*.unit_cost_kobo' => ['nullable', 'integer', 'min:0'],
-        ]);
+        $data = InventoryPayloadData::fromRequest($request->validated());
 
         return response()->json([
-            'sales_return' => $this->wms->createSalesReturn($business, $request->user(), $data, $request->ip()),
+            'sales_return' => $this->wms->createSalesReturn($business, $request->user(), $data->attributes, $request->ip()),
         ], 201);
     }
 
@@ -547,47 +472,29 @@ class InventoryController extends Controller
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.view');
 
+        return response()->json($this->wmsQueries->listUoms());
+    }
+
+    public function storeUom(StoreUomRequest $request): JsonResponse
+    {
+        $business = $this->business($request);
+        $this->authorizeModule($business, 'inventory');
+        $this->authorizePermission($request, $business, 'inventory.manage');
+
         return response()->json([
-            'uoms' => InventoryUom::orderBy('name')->get(),
-            'conversions' => InventoryUomConversion::with(['fromUom:id,code,name', 'toUom:id,code,name'])->get(),
-        ]);
+            'uom' => $this->wmsQueries->storeUom(InventoryPayloadData::fromRequest($request->validated())),
+        ], 201);
     }
 
-    public function storeUom(Request $request): JsonResponse
+    public function storeUomConversion(StoreUomConversionRequest $request): JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeModule($business, 'inventory');
         $this->authorizePermission($request, $business, 'inventory.manage');
 
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:16'],
-            'name' => ['required', 'string', 'max:64'],
-        ]);
-
-        $uom = InventoryUom::firstOrCreate(
-            ['code' => strtoupper(trim($data['code']))],
-            ['name' => trim($data['name'])]
-        );
-
-        return response()->json(['uom' => $uom], 201);
-    }
-
-    public function storeUomConversion(Request $request): JsonResponse
-    {
-        $business = $this->business($request);
-        $this->authorizeModule($business, 'inventory');
-        $this->authorizePermission($request, $business, 'inventory.manage');
-
-        $data = $request->validate([
-            'inventory_item_id' => ['nullable', 'integer', 'min:1'],
-            'from_uom_id' => ['required', 'integer', 'min:1'],
-            'to_uom_id' => ['required', 'integer', 'min:1'],
-            'multiplier' => ['required', 'numeric', 'gt:0'],
-        ]);
-
-        $conv = InventoryUomConversion::create($data);
-
-        return response()->json(['conversion' => $conv->load(['fromUom:id,code,name', 'toUom:id,code,name'])], 201);
+        return response()->json([
+            'conversion' => $this->wmsQueries->storeUomConversion(InventoryPayloadData::fromRequest($request->validated())),
+        ], 201);
     }
 
     public function analyticsReport(Request $request): JsonResponse

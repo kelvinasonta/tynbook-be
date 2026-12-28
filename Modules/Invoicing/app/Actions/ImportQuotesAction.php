@@ -11,11 +11,15 @@ use Modules\Invoicing\Models\Invoice;
 use Modules\Invoicing\Models\InvoiceItem;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Shared\Support\SpreadsheetReader;
+use Modules\Subscription\Services\EntitlementService;
 use Modules\Workspace\Models\Business;
 
 class ImportQuotesAction
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly EntitlementService $entitlements,
+    ) {}
 
     /**
      * @return array{headers: list<string>, preview_rows: list<list<string>>, total_rows: int, sheets: list<string>, active_sheet: ?string}
@@ -61,6 +65,9 @@ class ImportQuotesAction
             }
         }
 
+        $customerLimit = $this->entitlements->planFor($business)['customers_limit'] ?? null;
+        $currentCustomerCount = $customerLimit !== null ? $business->customers()->count() : 0;
+
         $imported = 0;
         $skipped = 0;
         $errors = [];
@@ -71,11 +78,17 @@ class ImportQuotesAction
             $headers,
             $normalizedMap,
             $business,
+            $customerLimit,
+            &$currentCustomerCount,
             &$imported,
             &$skipped,
             &$errors,
             &$rowNumber
         ): void {
+            if ($customerLimit !== null) {
+                $lockedBusiness = Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
+                $currentCustomerCount = $lockedBusiness->customers()->count();
+            }
             foreach ($rows as $row) {
                 $rowNumber++;
                 if (count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
@@ -123,7 +136,19 @@ class ImportQuotesAction
                     continue;
                 }
 
-                $customer = $this->findOrCreateCustomer($business, $customerName, $customerEmail, $customerPhone);
+                $existingCustomer = $this->findExistingCustomer($business, $customerName, $customerEmail, $customerPhone);
+                if (! $existingCustomer && $customerLimit !== null && $currentCustomerCount >= (int) $customerLimit) {
+                    $skipped++;
+                    if (count($errors) < 20) {
+                        $errors[] = "Row {$rowNumber}: Customer quota ({$customerLimit}) reached for your current plan.";
+                    }
+                    continue;
+                }
+
+                $customer = $existingCustomer ?? $this->createCustomer($business, $customerName, $customerEmail, $customerPhone);
+                if (! $existingCustomer) {
+                    $currentCustomerCount++;
+                }
 
                 $issueDate = $this->parseDate($mapped['issue_date'] ?? '') ?? now()->toDateString();
                 $dueDate = $this->parseDate($mapped['due_date'] ?? $mapped['valid_until'] ?? '') ?? now()->addDays(14)->toDateString();
@@ -204,7 +229,7 @@ class ImportQuotesAction
         ];
     }
 
-    private function findOrCreateCustomer(Business $business, string $name, string $email, string $phone): Customer
+    private function findExistingCustomer(Business $business, string $name, string $email, string $phone): ?Customer
     {
         if ($email !== '') {
             $byEmail = Customer::where('business_id', $business->id)->where('email', $email)->first();
@@ -218,11 +243,12 @@ class ImportQuotesAction
                 return $byPhone;
             }
         }
-        $byName = Customer::where('business_id', $business->id)->where('name', $name)->first();
-        if ($byName) {
-            return $byName;
-        }
 
+        return Customer::where('business_id', $business->id)->where('name', $name)->first();
+    }
+
+    private function createCustomer(Business $business, string $name, string $email, string $phone): Customer
+    {
         return Customer::create([
             'business_id' => $business->id,
             'name' => mb_substr($name, 0, 120),

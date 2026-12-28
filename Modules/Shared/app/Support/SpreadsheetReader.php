@@ -3,6 +3,7 @@
 namespace Modules\Shared\Support;
 
 use Illuminate\Http\UploadedFile;
+use SimpleXMLElement;
 use ZipArchive;
 
 /**
@@ -10,6 +11,8 @@ use ZipArchive;
  */
 final class SpreadsheetReader
 {
+    private const MAX_XLSX_XML_BYTES = 5_242_880;
+
     /**
      * @return list<string>
      */
@@ -21,12 +24,8 @@ final class SpreadsheetReader
         }
 
         try {
-            $workbookXml = $zip->getFromName('xl/workbook.xml');
-            if ($workbookXml === false) {
-                return [];
-            }
-            $workbook = @simplexml_load_string($workbookXml);
-            if ($workbook === false) {
+            $workbook = self::readZipXml($zip, 'xl/workbook.xml');
+            if ($workbook === null) {
                 return [];
             }
             $workbook->registerXPathNamespace('main', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
@@ -173,32 +172,24 @@ final class SpreadsheetReader
 
         try {
             $sharedStrings = [];
-            $ssXml = $zip->getFromName('xl/sharedStrings.xml');
-            if ($ssXml !== false) {
-                $ss = @simplexml_load_string($ssXml);
-                if ($ss !== false) {
-                    foreach ($ss->si as $si) {
-                        if (isset($si->t)) {
-                            $sharedStrings[] = (string) $si->t;
-                        } else {
-                            $text = '';
-                            foreach ($si->r as $run) {
-                                $text .= (string) ($run->t ?? '');
-                            }
-                            $sharedStrings[] = $text;
+            $ss = self::readZipXml($zip, 'xl/sharedStrings.xml');
+            if ($ss !== null) {
+                foreach ($ss->si as $si) {
+                    if (isset($si->t)) {
+                        $sharedStrings[] = (string) $si->t;
+                    } else {
+                        $text = '';
+                        foreach ($si->r as $run) {
+                            $text .= (string) ($run->t ?? '');
                         }
+                        $sharedStrings[] = $text;
                     }
                 }
             }
 
             $sheetPath = self::resolveXlsxSheetPath($zip, $sheetName);
-            $sheetXml = $zip->getFromName($sheetPath);
-            if ($sheetXml === false) {
-                return [];
-            }
-
-            $sheet = @simplexml_load_string($sheetXml);
-            if ($sheet === false || ! isset($sheet->sheetData)) {
+            $sheet = self::readZipXml($zip, $sheetPath);
+            if ($sheet === null || ! isset($sheet->sheetData)) {
                 return [];
             }
 
@@ -242,15 +233,9 @@ final class SpreadsheetReader
             return 'xl/worksheets/sheet1.xml';
         }
 
-        $workbookXml = $zip->getFromName('xl/workbook.xml');
-        $relsXml = $zip->getFromName('xl/_rels/workbook.xml.rels');
-        if ($workbookXml === false || $relsXml === false) {
-            return 'xl/worksheets/sheet1.xml';
-        }
-
-        $workbook = @simplexml_load_string($workbookXml);
-        $rels = @simplexml_load_string($relsXml);
-        if ($workbook === false || $rels === false) {
+        $workbook = self::readZipXml($zip, 'xl/workbook.xml');
+        $rels = self::readZipXml($zip, 'xl/_rels/workbook.xml.rels');
+        if ($workbook === null || $rels === null) {
             return 'xl/worksheets/sheet1.xml';
         }
 
@@ -266,6 +251,9 @@ final class SpreadsheetReader
                 $rId = (string) ($rAttrs['id'] ?? '');
                 if ($rId !== '' && isset($relMap[$rId])) {
                     $target = ltrim($relMap[$rId], '/');
+                    if (str_contains($target, '..')) {
+                        return 'xl/worksheets/sheet1.xml';
+                    }
 
                     return str_starts_with($target, 'xl/') ? $target : "xl/{$target}";
                 }
@@ -273,6 +261,27 @@ final class SpreadsheetReader
         }
 
         return 'xl/worksheets/sheet1.xml';
+    }
+
+    private static function readZipXml(ZipArchive $zip, string $entryName): ?SimpleXMLElement
+    {
+        if (str_contains($entryName, '..')) {
+            return null;
+        }
+
+        $stat = $zip->statName($entryName);
+        if (! is_array($stat) || ($stat['size'] ?? 0) > self::MAX_XLSX_XML_BYTES) {
+            return null;
+        }
+
+        $xml = $zip->getFromName($entryName);
+        if ($xml === false || strlen($xml) > self::MAX_XLSX_XML_BYTES) {
+            return null;
+        }
+
+        $parsed = @simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOCDATA);
+
+        return $parsed instanceof SimpleXMLElement ? $parsed : null;
     }
 
     private static function columnLettersToIndex(string $letters): int

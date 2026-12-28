@@ -9,11 +9,15 @@ use Modules\Customers\Models\Customer;
 use Modules\Invoicing\Models\RecurringInvoice;
 use Modules\Shared\Services\AuditLogger;
 use Modules\Shared\Support\SpreadsheetReader;
+use Modules\Subscription\Services\EntitlementService;
 use Modules\Workspace\Models\Business;
 
 class ImportRecurringInvoicesAction
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly EntitlementService $entitlements,
+    ) {}
 
     /**
      * @return array{headers: list<string>, preview_rows: list<list<string>>, total_rows: int, sheets: list<string>, active_sheet: ?string}
@@ -59,6 +63,9 @@ class ImportRecurringInvoicesAction
             }
         }
 
+        $customerLimit = $this->entitlements->planFor($business)['customers_limit'] ?? null;
+        $currentCustomerCount = $customerLimit !== null ? $business->customers()->count() : 0;
+
         $imported = 0;
         $skipped = 0;
         $errors = [];
@@ -70,11 +77,17 @@ class ImportRecurringInvoicesAction
             $normalizedMap,
             $business,
             $actor,
+            $customerLimit,
+            &$currentCustomerCount,
             &$imported,
             &$skipped,
             &$errors,
             &$rowNumber
         ): void {
+            if ($customerLimit !== null) {
+                $lockedBusiness = Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
+                $currentCustomerCount = $lockedBusiness->customers()->count();
+            }
             foreach ($rows as $row) {
                 $rowNumber++;
                 if (count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
@@ -108,12 +121,21 @@ class ImportRecurringInvoicesAction
                     $title = "{$customerName} Retainer";
                 }
 
-                $customer = $this->findOrCreateCustomer(
-                    $business,
-                    $customerName,
-                    trim((string) ($mapped['customer_email'] ?? $mapped['email'] ?? '')),
-                    trim((string) ($mapped['customer_phone'] ?? $mapped['phone'] ?? ''))
-                );
+                $customerEmail = trim((string) ($mapped['customer_email'] ?? $mapped['email'] ?? ''));
+                $customerPhone = trim((string) ($mapped['customer_phone'] ?? $mapped['phone'] ?? ''));
+                $existingCustomer = $this->findExistingCustomer($business, $customerName, $customerEmail, $customerPhone);
+                if (! $existingCustomer && $customerLimit !== null && $currentCustomerCount >= (int) $customerLimit) {
+                    $skipped++;
+                    if (count($errors) < 20) {
+                        $errors[] = "Row {$rowNumber}: Customer quota ({$customerLimit}) reached for your current plan.";
+                    }
+                    continue;
+                }
+
+                $customer = $existingCustomer ?? $this->createCustomer($business, $customerName, $customerEmail, $customerPhone);
+                if (! $existingCustomer) {
+                    $currentCustomerCount++;
+                }
 
                 $rawFreq = strtolower(trim((string) ($mapped['frequency'] ?? 'monthly')));
                 $frequency = match ($rawFreq) {
@@ -185,7 +207,7 @@ class ImportRecurringInvoicesAction
         ];
     }
 
-    private function findOrCreateCustomer(Business $business, string $name, string $email, string $phone): Customer
+    private function findExistingCustomer(Business $business, string $name, string $email, string $phone): ?Customer
     {
         if ($email !== '') {
             $byEmail = Customer::where('business_id', $business->id)->where('email', $email)->first();
@@ -199,11 +221,12 @@ class ImportRecurringInvoicesAction
                 return $byPhone;
             }
         }
-        $byName = Customer::where('business_id', $business->id)->where('name', $name)->first();
-        if ($byName) {
-            return $byName;
-        }
 
+        return Customer::where('business_id', $business->id)->where('name', $name)->first();
+    }
+
+    private function createCustomer(Business $business, string $name, string $email, string $phone): Customer
+    {
         return Customer::create([
             'business_id' => $business->id,
             'name' => mb_substr($name, 0, 120),

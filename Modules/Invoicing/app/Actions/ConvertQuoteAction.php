@@ -34,8 +34,10 @@ class ConvertQuoteAction
         ?string $ipAddress = null
     ): array|JsonResponse {
         if (! $this->entitlements->canCreateInvoice($business)) {
+            $planName = (string) ($this->entitlements->planFor($business)['name'] ?? 'Starter');
+
             return response()->json([
-                'message' => 'Monthly invoice limit reached on Starter plan. Upgrade to Growth for unlimited invoices.',
+                'message' => "Monthly invoice limit reached on your {$planName} plan. Upgrade your plan for higher limits.",
             ], 402);
         }
 

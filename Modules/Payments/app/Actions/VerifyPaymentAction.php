@@ -55,6 +55,13 @@ class VerifyPaymentAction
             ],
         ], $ipAddress);
 
+        $invoice = $updated->invoice;
+        if (! $approve) {
+            \Modules\Payments\Events\PaymentRejectedEvent::dispatch($business, $updated, $frontendUrl);
+        } elseif ($invoice && (int) $invoice->balance_kobo > 0) {
+            \Modules\Payments\Events\PartialPaymentRecordedEvent::dispatch($business, $invoice, $updated, $frontendUrl);
+        }
+
         return [
             'payment' => $updated->load('receipt'),
             'receipt' => $confirmation['receipt'] ?? $updated->receipt,

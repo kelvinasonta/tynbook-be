@@ -26,28 +26,32 @@ class CreateOrganizationAction
      */
     public function execute(User $user, array $validated, ?string $ip): Business
     {
-        $freshUser = $user->fresh() ?? $user;
-        $sourceBusiness = $freshUser->activeBusiness() ?? $freshUser->ownedBusinesses()->first();
-        $userPlan = $this->entitlements->normalizePlanId((string) ($freshUser->plan ?: 'starter'));
-        $sourcePlan = $sourceBusiness ? $this->entitlements->resolveEffectivePlanId($sourceBusiness) : 'starter';
-        $effectivePlan = $userPlan !== 'starter' ? $userPlan : $sourcePlan;
-        $subscriptionStatus = ($freshUser->subscription_status ?? $sourceBusiness?->subscription_status) ?: 'active';
-        $planRenewsAt = $freshUser->plan_renews_at ?? $sourceBusiness?->plan_renews_at;
-        $graceEndsAt = $freshUser->grace_ends_at ?? $sourceBusiness?->grace_ends_at;
-        $cancelledAt = $freshUser->cancelled_at ?? $sourceBusiness?->cancelled_at;
-        $pendingDowngrade = $freshUser->pending_downgrade_plan ?? $sourceBusiness?->pending_downgrade_plan;
+        $business = DB::transaction(function () use ($user, $validated): Business {
+            /** @var User $freshUser */
+            $freshUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $ownedCount = $freshUser->ownedBusinesses()->count();
+            $sourceBusiness = $freshUser->ownedBusinesses()->first();
 
-        $business = DB::transaction(function () use (
-            $freshUser,
-            $validated,
-            $sourceBusiness,
-            $effectivePlan,
-            $subscriptionStatus,
-            $planRenewsAt,
-            $graceEndsAt,
-            $cancelledAt,
-            $pendingDowngrade
-        ): Business {
+            if ($ownedCount >= 1 && $sourceBusiness) {
+                if (! $this->entitlements->canUseFeature($sourceBusiness, 'multi_org')) {
+                    abort(402, 'Multi-organization workspaces are available on the Enterprise plan.');
+                }
+
+                $limit = $this->entitlements->workspacesLimitFor($sourceBusiness);
+                if ($limit !== null && $ownedCount >= $limit) {
+                    abort(402, "Your Enterprise plan includes up to {$limit} workspaces. Contact our onboarding team to add more entities.");
+                }
+            }
+
+            $userPlan = $this->entitlements->normalizePlanId((string) ($freshUser->plan ?: 'starter'));
+            $sourcePlan = $sourceBusiness ? $this->entitlements->resolveEffectivePlanId($sourceBusiness) : 'starter';
+            $effectivePlan = $userPlan !== 'starter' ? $userPlan : $sourcePlan;
+            $subscriptionStatus = ($freshUser->subscription_status ?? $sourceBusiness?->subscription_status) ?: 'active';
+            $planRenewsAt = $freshUser->plan_renews_at ?? $sourceBusiness?->plan_renews_at;
+            $graceEndsAt = $freshUser->grace_ends_at ?? $sourceBusiness?->grace_ends_at;
+            $cancelledAt = $freshUser->cancelled_at ?? $sourceBusiness?->cancelled_at;
+            $pendingDowngrade = $freshUser->pending_downgrade_plan ?? $sourceBusiness?->pending_downgrade_plan;
+
             $business = Business::create([
                 'owner_id' => $freshUser->id,
                 'name' => $validated['name'],

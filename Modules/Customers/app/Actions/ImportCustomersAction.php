@@ -130,8 +130,9 @@ class ImportCustomersAction
             &$errors,
             &$rowNumber
         ): void {
+            $lockedBusiness = Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
             $remainingSlots = $limit !== null
-                ? max(0, (int) $limit - $business->customers()->count())
+                ? max(0, (int) $limit - $lockedBusiness->customers()->count())
                 : null;
             $limitNotified = false;
 

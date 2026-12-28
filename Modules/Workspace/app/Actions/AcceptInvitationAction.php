@@ -37,11 +37,16 @@ class AcceptInvitationAction
         }
 
         $business = $invitation->business;
+        abort_if($business->status === 'suspended', 403, 'This organization has been suspended by platform administration.');
+        abort_if($business->status === 'archived', 403, 'This organization has been archived.');
+        abort_if($business->status === 'plan_locked', 402, 'This organization is locked under its current plan.');
         $this->roleService->ensureDefaultRoles($business);
 
         $email = strtolower($invitation->email);
 
         $user = DB::transaction(function () use ($business, $authUser, $email, $validated, $invitation): User {
+            /** @var Business $lockedBusiness */
+            $lockedBusiness = Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
             $lockedInvitation = TeamInvitation::whereKey($invitation->id)->lockForUpdate()->firstOrFail();
             if ($lockedInvitation->status !== TeamInvitation::STATUS_PENDING) {
                 abort(422, "This invitation is {$lockedInvitation->status}.");
@@ -95,12 +100,12 @@ class AcceptInvitationAction
             }
 
             if (! $existingMember) {
-                $limit = $this->entitlements->planFor($business)['team_members_limit'] ?? null;
-                if ($limit !== null && $business->users()->count() >= $limit) {
+                $limit = $this->entitlements->planFor($lockedBusiness)['team_members_limit'] ?? null;
+                if ($limit !== null && $lockedBusiness->users()->count() >= $limit) {
                     abort(402, 'Team member limit reached on the current workspace plan.');
                 }
 
-                $business->users()->attach($user->id, [
+                $lockedBusiness->users()->attach($user->id, [
                     'role' => $lockedInvitation->role,
                     'role_id' => $roleModel?->id,
                     'status' => 'active',
@@ -121,6 +126,12 @@ class AcceptInvitationAction
             'email' => $user->email,
             'role' => $invitation->role,
         ], $ip);
+
+        $inviter = $invitation->invited_by ? User::find($invitation->invited_by) : null;
+        $notifyUser = ($inviter && filter_var($inviter->email, FILTER_VALIDATE_EMAIL)) ? $inviter : $business->owner;
+        if ($notifyUser && $notifyUser->id !== $user->id) {
+            \Modules\Workspace\Events\TeamInvitationAcceptedEvent::dispatch($business, $invitation, $user, $notifyUser);
+        }
 
         $authToken = $user->createToken('spa-token')->plainTextToken;
         $freshUser = $user->fresh();

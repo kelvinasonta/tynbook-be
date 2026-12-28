@@ -14,10 +14,11 @@ class EntitlementService
             'price_kobo' => 0,
             'annual_price_kobo' => 0,
             'interval' => 'monthly',
-            'monthly_invoices_limit' => 20,
+            'monthly_invoices_limit' => 100,
             'customers_limit' => 50,
             'team_members_limit' => 1,
             'workspaces_limit' => 1,
+            'vault_storage_limit_bytes' => 1_073_741_824, // 1 GB
             'auto_chasers' => true,
             'custom_chaser_rules' => false,
             'whatsapp_sms_chasers' => false,
@@ -35,10 +36,11 @@ class EntitlementService
             'price_kobo' => 1_500_000, // ₦15,000/mo
             'annual_price_kobo' => 15_000_000,
             'interval' => 'monthly',
-            'monthly_invoices_limit' => null,
+            'monthly_invoices_limit' => 500,
             'customers_limit' => null,
             'team_members_limit' => 5,
             'workspaces_limit' => 1,
+            'vault_storage_limit_bytes' => 10_737_418_240, // 10 GB
             'auto_chasers' => true,
             'custom_chaser_rules' => true,
             'whatsapp_sms_chasers' => true,
@@ -59,7 +61,8 @@ class EntitlementService
             'monthly_invoices_limit' => null,
             'customers_limit' => null,
             'team_members_limit' => null,
-            'workspaces_limit' => 10,
+            'workspaces_limit' => 5,
+            'vault_storage_limit_bytes' => 53_687_091_200, // 50 GB
             'auto_chasers' => true,
             'custom_chaser_rules' => true,
             'whatsapp_sms_chasers' => true,
@@ -99,7 +102,11 @@ class EntitlementService
 
     public function normalizePlanId(string $planId): string
     {
-        return $planId === 'growth' ? 'business' : $planId;
+        return match ($planId) {
+            'growth' => 'business',
+            'scale' => 'enterprise',
+            default => $planId,
+        };
     }
 
     /**
@@ -260,6 +267,7 @@ class EntitlementService
         }
 
         $countThisMonth = $business->invoices()
+            ->where(fn ($q) => $q->whereNull('document_type')->orWhere('document_type', 'invoice'))
             ->where('created_at', '>=', now()->startOfMonth())
             ->count();
 
@@ -288,17 +296,20 @@ class EntitlementService
 
     public function canCreateWorkspace(User $owner, ?Business $activeBusiness = null): bool
     {
-        $business = $activeBusiness ?? $owner->activeBusiness() ?? $owner->ownedBusinesses()->first();
-        if (! $business) {
+        $ownedBusiness = ($activeBusiness && (int) $activeBusiness->owner_id === (int) $owner->id)
+            ? $activeBusiness
+            : $owner->ownedBusinesses()->first();
+
+        $ownedCount = $owner->ownedBusinesses()->count();
+        if ($ownedCount === 0 || ! $ownedBusiness) {
             return true;
         }
 
-        $ownedCount = $owner->ownedBusinesses()->count();
-        if ($ownedCount >= 1 && ! $this->canUseFeature($business, 'multi_org')) {
+        if ($ownedCount >= 1 && ! $this->canUseFeature($ownedBusiness, 'multi_org')) {
             return false;
         }
 
-        $limit = $this->workspacesLimitFor($business);
+        $limit = $this->workspacesLimitFor($ownedBusiness);
         if ($limit === null) {
             return true;
         }
@@ -337,6 +348,20 @@ class EntitlementService
     public function canUseRecurringInvoices(Business $business): bool
     {
         return (bool) ($this->planFor($business)['recurring_invoices'] ?? false);
+    }
+
+    public function vaultStorageLimitBytesFor(Business $business): int
+    {
+        $limit = $this->planFor($business)['vault_storage_limit_bytes'] ?? 1_073_741_824;
+
+        return max(0, (int) $limit);
+    }
+
+    public function canUploadDocument(Business $business, int $usedBytes, int $incomingBytes): bool
+    {
+        $limit = $this->vaultStorageLimitBytesFor($business);
+
+        return ($usedBytes + $incomingBytes) <= $limit;
     }
 
     public function canExportCsv(Business $business): bool
@@ -383,6 +408,7 @@ class EntitlementService
             'has_paystack_subscription' => ! empty($subCode),
             'paystack_subscription_code' => $this->maskSubscriptionCode($subCode),
             'invoices_this_month' => $business->invoices()
+                ->where(fn ($q) => $q->whereNull('document_type')->orWhere('document_type', 'invoice'))
                 ->where('created_at', '>=', now()->startOfMonth())
                 ->count(),
             'customers_count' => $business->customers()->count(),

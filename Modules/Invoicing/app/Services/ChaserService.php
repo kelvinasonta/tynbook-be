@@ -127,6 +127,14 @@ class ChaserService
                 continue;
             }
 
+            if (
+                $rule->business
+                && in_array($rule->channel, ['whatsapp', 'sms'], true)
+                && ! ($this->entitlements ?? app(EntitlementService::class))->canUseWhatsappSmsChasers($rule->business)
+            ) {
+                continue;
+            }
+
             $targetDueDate = $today->copy()->subDays($rule->trigger_days_offset)->toDateString();
 
             Invoice::query()

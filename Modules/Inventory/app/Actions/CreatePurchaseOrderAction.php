@@ -120,21 +120,13 @@ class CreatePurchaseOrderAction
 
             foreach ($preparedLines as $line) {
                 PurchaseOrderItem::create($line + ['purchase_order_id' => $po->id]);
-                if ($line['line_type'] === 'inventory' && $line['inventory_item_id'] && in_array($status, ['ordered', 'sent', 'approved'], true)) {
-                    $invItem = $inventoryItems->get((int) $line['inventory_item_id']);
-                    if ($invItem) {
-                        $bal = $this->costing->getOrCreateBalance($invItem, (int) $po->warehouse_id);
-                        $bal->forceFill([
-                            'quantity_incoming' => round((float) $bal->quantity_incoming + (float) $line['quantity_ordered'], 2),
-                        ])->save();
-                    }
-                }
             }
 
             return $po;
         });
 
         $poApprovalGate = null;
+        $effectiveStatus = $purchaseOrder->status;
         if (in_array($requestedStatus, ['ordered', 'sent', 'approved'], true)) {
             $gate = $this->approvalWorkflows->evaluateGate(
                 $business,
@@ -150,7 +142,22 @@ class CreatePurchaseOrderAction
             );
             if ($gate['blocked']) {
                 $purchaseOrder->update(['status' => 'draft']);
+                $effectiveStatus = 'draft';
                 $poApprovalGate = $gate;
+            }
+        }
+
+        if (in_array($effectiveStatus, ['ordered', 'sent', 'approved'], true)) {
+            foreach ($preparedLines as $line) {
+                if ($line['line_type'] === 'inventory' && $line['inventory_item_id']) {
+                    $invItem = $inventoryItems->get((int) $line['inventory_item_id']);
+                    if ($invItem) {
+                        $bal = $this->costing->getOrCreateBalance($invItem, (int) $purchaseOrder->warehouse_id);
+                        $bal->forceFill([
+                            'quantity_incoming' => round((float) $bal->quantity_incoming + (float) $line['quantity_ordered'], 2),
+                        ])->save();
+                    }
+                }
             }
         }
 

@@ -2,6 +2,7 @@
 
 namespace Modules\Invoicing\Http\Controllers;
 
+use Modules\Invoicing\Actions\BulkDeleteDraftDocumentsAction;
 use Modules\Invoicing\Actions\CreateInvoiceAction;
 use Modules\Invoicing\Actions\CreateRecurringInvoiceAction;
 use Modules\Invoicing\Actions\EmailInvoiceAction;
@@ -17,6 +18,7 @@ use Modules\Invoicing\Actions\VoidInvoiceAction;
 use Modules\Shared\Http\Controllers\Concerns\ResolvesBusiness;
 use App\Http\Controllers\Controller;
 use Modules\Invoicing\Http\Requests\ApplyLateFeeRequest;
+use Modules\Invoicing\Http\Requests\BulkDeleteDraftDocumentsRequest;
 use Modules\Invoicing\Http\Requests\CreditApproveInvoiceRequest;
 use Modules\Invoicing\Http\Requests\CreditRejectInvoiceRequest;
 use Modules\Invoicing\Http\Requests\DisputeInvoiceRequest;
@@ -106,8 +108,10 @@ class InvoiceController extends Controller
         }
 
         if (! $isQuote && ! $entitlements->canCreateInvoice($business)) {
+            $planName = (string) ($entitlements->planFor($business)['name'] ?? 'Starter');
+
             return response()->json([
-                'message' => 'Monthly invoice limit reached on Starter plan. Upgrade to Growth for unlimited invoices.',
+                'message' => "Monthly invoice limit reached on your {$planName} plan. Upgrade your plan for higher limits.",
             ], 402);
         }
 
@@ -132,10 +136,11 @@ class InvoiceController extends Controller
     {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($invoice->business_id, $business);
+        $isQuoteDoc = $invoice->document_type !== Invoice::DOC_INVOICE;
         $this->authorizeAnyPermission(
             $request,
             $business,
-            $invoice->status === Invoice::STATUS_DRAFT ? ['quotes.view', 'invoices.view'] : ['invoices.view']
+            $isQuoteDoc ? ['quotes.view', 'invoices.view'] : ['invoices.view']
         );
 
         return response()->json(
@@ -188,10 +193,11 @@ class InvoiceController extends Controller
     {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($invoice->business_id, $business);
+        $isQuoteDoc = $invoice->document_type !== Invoice::DOC_INVOICE;
         $this->authorizeAnyPermission(
             $request,
             $business,
-            $invoice->status === Invoice::STATUS_DRAFT ? ['quotes.view', 'invoices.view'] : ['invoices.view']
+            $isQuoteDoc ? ['quotes.view', 'invoices.view'] : ['invoices.view']
         );
 
         $template = null;
@@ -212,7 +218,12 @@ class InvoiceController extends Controller
     {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($invoice->business_id, $business);
-        $this->authorizeAnyPermission($request, $business, ['invoices.send', 'quotes.send']);
+        $isQuoteDoc = $invoice->document_type !== Invoice::DOC_INVOICE;
+        $this->authorizeAnyPermission(
+            $request,
+            $business,
+            $isQuoteDoc ? ['quotes.send', 'invoices.send'] : ['invoices.send']
+        );
 
         $result = $action->execute($business, $invoice, $request->user(), $request->validated(), $request->ip());
 
@@ -439,10 +450,16 @@ class InvoiceController extends Controller
         ]);
     }
 
-    public function exportCsv(Request $request): StreamedResponse
+    public function exportCsv(Request $request, EntitlementService $entitlements): StreamedResponse|JsonResponse
     {
         $business = $this->business($request);
         $this->authorizeAnyPermission($request, $business, ['invoices.export', 'reports.export']);
+
+        if (! $entitlements->canExportCsv($business)) {
+            return response()->json([
+                'message' => 'CSV export is available on the Growth/Business and Enterprise plans.',
+            ], 402);
+        }
 
         return $this->invoiceQuery->streamCsvExport($business);
     }
@@ -470,7 +487,12 @@ class InvoiceController extends Controller
     {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($invoice->business_id, $business);
-        $this->authorizeAnyPermission($request, $business, ['invoices.send', 'quotes.send']);
+        $isQuoteDoc = $invoice->document_type !== Invoice::DOC_INVOICE;
+        $this->authorizeAnyPermission(
+            $request,
+            $business,
+            $isQuoteDoc ? ['quotes.send', 'invoices.send'] : ['invoices.send']
+        );
 
         if ($invoice->status === Invoice::STATUS_VOID || $invoice->credit_approval_status === Invoice::CREDIT_REJECTED) {
             return response()->json(['message' => 'Cannot email a voided document.'], 422);
@@ -496,7 +518,12 @@ class InvoiceController extends Controller
     ): JsonResponse {
         $business = $this->business($request);
         $this->assertBelongsToBusiness($invoice->business_id, $business);
-        $this->authorizeAnyPermission($request, $business, ['invoices.edit', 'quotes.edit']);
+        $isQuoteDoc = $invoice->document_type !== Invoice::DOC_INVOICE;
+        $this->authorizeAnyPermission(
+            $request,
+            $business,
+            $isQuoteDoc ? ['quotes.edit', 'invoices.edit'] : ['invoices.edit']
+        );
 
         return response()->json([
             'invoice' => $action->execute($business, $invoice, $request->user(), $request->ip()),
@@ -803,5 +830,31 @@ class InvoiceController extends Controller
         return response()->json([
             'recurring_invoice' => $schedule,
         ], 201);
+    }
+
+    public function bulkDestroyDrafts(
+        BulkDeleteDraftDocumentsRequest $request,
+        BulkDeleteDraftDocumentsAction $action,
+    ): JsonResponse {
+        $business = $this->business($request);
+        $this->authorizePermission($request, $business, 'invoices.delete');
+
+        $result = $action->execute(
+            $business,
+            $request->user(),
+            $request->validated('ids'),
+            false,
+            $request->ip(),
+        );
+
+        $msg = "Deleted {$result['deleted_count']} draft invoice(s).";
+        if ($result['skipped_count'] > 0) {
+            $msg .= " Skipped {$result['skipped_count']} non-draft or paid invoice(s).";
+        }
+
+        return response()->json([
+            'message' => $msg,
+            ...$result,
+        ]);
     }
 }

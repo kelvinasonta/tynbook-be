@@ -2,15 +2,28 @@
 
 namespace Modules\Invoicing\Services;
 
-use Modules\Invoicing\Models\Invoice;
-use Modules\Payments\Models\Payment;
-use Modules\Payments\Models\Receipt;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Modules\Documents\Services\PdfDocumentService;
+use Modules\Invoicing\Actions\QueryPublicInvoiceAction;
+use Modules\Invoicing\Data\PublicCheckoutData;
+use Modules\Invoicing\Models\Invoice;
+use Modules\Payments\Actions\SubmitTransferProofAction;
+use Modules\Payments\Models\Receipt;
+use Modules\Payments\Services\BachsService;
+use Modules\Payments\Services\PaystackService;
+use Modules\Shared\Support\SecurityHelpers;
+use RuntimeException;
 
 class PublicInvoiceService
 {
     public function __construct(
+        private readonly QueryPublicInvoiceAction $queries,
         private readonly PdfDocumentService $pdfService,
+        private readonly SubmitTransferProofAction $submitTransferProofAction,
+        private readonly PaystackService $paystack,
+        private readonly BachsService $bachs,
     ) {}
 
     /**
@@ -18,71 +31,9 @@ class PublicInvoiceService
      */
     public function getPublicInvoicePayload(string $token): array
     {
-        $invoice = Invoice::where('public_token', $token)
-            ->select([
-                'id',
-                'business_id',
-                'customer_id',
-                'template_id',
-                'document_type',
-                'invoice_number',
-                'public_token',
-                'issue_date',
-                'due_date',
-                'subtotal_kobo',
-                'discount_type',
-                'discount_value',
-                'discount_kobo',
-                'early_discount_enabled',
-                'early_discount_rate',
-                'early_discount_days',
-                'early_discount_deadline',
-                'early_discount_kobo',
-                'early_discount_applied_at',
-                'late_fee_enabled',
-                'late_fee_type',
-                'late_fee_value',
-                'late_fee_fixed_kobo',
-                'late_fee_grace_days',
-                'late_fee_max_kobo',
-                'late_fee_kobo',
-                'late_fee_applied_at',
-                'taxable_subtotal_kobo',
-                'non_taxable_subtotal_kobo',
-                'zero_rated_subtotal_kobo',
-                'exempt_subtotal_kobo',
-                'vat_rate',
-                'vat_kobo',
-                'wht_rate',
-                'wht_category',
-                'wht_kobo',
-                'lpo_number',
-                'total_kobo',
-                'net_payable_kobo',
-                'paid_kobo',
-                'status',
-                'notes',
-                'payment_instructions',
-                'einvoice_status',
-                'einvoice_irn',
-                'einvoice_submitted_at',
-                'sent_at',
-                'paid_at',
-            ])
-            ->with([
-                'business:id,uuid,name,slug,rc_number,tin,tax_office,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,paystack_payment_link,preferred_payment_gateway,paystack_public_key,paystack_secret_key,bachs_secret_key,vat_registered,einvoice_mode,updated_at',
-                'customer:id,name,company_name,tin,address',
-                'template',
-                'items',
-                'payments' => fn ($q) => $q
-                    ->select(['id', 'invoice_id', 'amount_kobo', 'method', 'status', 'reference', 'paid_at'])
-                    ->whereIn('status', [Payment::STATUS_CONFIRMED, Payment::STATUS_PENDING])
-                    ->with('receipt:id,payment_id,receipt_number,public_token')
-                    ->latest('paid_at'),
-            ])
-            ->firstOrFail();
+        $invoice = $this->queries->findPublicInvoiceByToken($token);
 
-        $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:5173'), '/');
+        $frontendBase = SecurityHelpers::resolveTrustedFrontendUrl();
         $hashSource = implode('|', [
             $invoice->invoice_number,
             $invoice->business?->tin ?? '',
@@ -95,6 +46,11 @@ class PublicInvoiceService
         $preferredGateway = $biz?->preferred_payment_gateway ?: 'paystack';
         $hasPaystack = ! empty($biz?->paystack_secret_key);
         $hasBachs = ! empty($biz?->bachs_secret_key);
+
+        if ($biz !== null) {
+            unset($biz->paystack_secret_key, $biz->bachs_secret_key);
+        }
+
         $activeTenantGateway = null;
         if ($preferredGateway === 'bachs' && $hasBachs) {
             $activeTenantGateway = 'bachs';
@@ -135,16 +91,7 @@ class PublicInvoiceService
 
     public function getPublicReceipt(string $token): Receipt
     {
-        return Receipt::where('public_token', $token)
-            ->whereHas('payment', fn ($q) => $q->where('status', Payment::STATUS_CONFIRMED))
-            ->with([
-                'business:id,uuid,name,slug,rc_number,tin,email,phone,address,logo_path,brand_color,accent_color,tagline,website,bank_name,account_number,account_name,updated_at',
-                'customer:id,name,company_name,tin,address',
-                'invoice:id,invoice_number,public_token,issue_date,due_date,net_payable_kobo,paid_kobo,status',
-                'payment:id,amount_kobo,method,status,reference,payer_name,paid_at,verified_at',
-                'template',
-            ])
-            ->firstOrFail();
+        return $this->queries->findConfirmedReceipt($token);
     }
 
     /**
@@ -152,14 +99,155 @@ class PublicInvoiceService
      */
     public function generatePublicReceiptPdf(string $token): array
     {
-        $receipt = Receipt::where('public_token', $token)
-            ->whereHas('payment', fn ($q) => $q->where('status', Payment::STATUS_CONFIRMED))
-            ->with(['payment', 'template'])
-            ->firstOrFail();
+        $receipt = $this->queries->findConfirmedReceiptForPdf($token);
 
         return [
             'bytes' => $this->pdfService->generateReceiptPdf($receipt->payment, $receipt->template),
             'filename' => strtolower($receipt->receipt_number).'.pdf',
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    public function submitTransferProof(string $token, array $validated): JsonResponse
+    {
+        $invoice = $this->queries->findForTransferProof($token);
+
+        if ($invoice->document_type !== Invoice::DOC_INVOICE) {
+            return response()->json([
+                'message' => 'Convert this quotation or proforma to a formal invoice before submitting transfer proof.',
+            ], 422);
+        }
+
+        if ($invoice->credit_approval_status === Invoice::CREDIT_PENDING) {
+            return response()->json([
+                'message' => 'This invoice is awaiting owner credit-limit approval and cannot accept transfer proof yet.',
+            ], 422);
+        }
+
+        if (
+            in_array($invoice->status, [Invoice::STATUS_PAID, Invoice::STATUS_VOID], true)
+            || $invoice->credit_approval_status === Invoice::CREDIT_REJECTED
+        ) {
+            return response()->json(['message' => 'This invoice is already settled or voided.'], 422);
+        }
+
+        try {
+            $payment = $this->submitTransferProofAction->execute($invoice, $validated);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'payment' => $payment,
+            'message' => 'Transfer proof submitted! The business finance desk will confirm shortly.',
+        ], 201);
+    }
+
+    public function initializeCheckout(string $token, PublicCheckoutData $data): JsonResponse
+    {
+        $invoice = $this->queries->findForCheckout($token);
+
+        if ($invoice->document_type !== Invoice::DOC_INVOICE) {
+            return response()->json(['message' => 'Only formal invoices can be paid online.'], 422);
+        }
+
+        if (
+            in_array($invoice->status, [Invoice::STATUS_PAID, Invoice::STATUS_VOID], true)
+            || $invoice->credit_approval_status === Invoice::CREDIT_REJECTED
+            || $invoice->credit_approval_status === Invoice::CREDIT_PENDING
+        ) {
+            return response()->json(['message' => 'This invoice is not eligible for online payment.'], 422);
+        }
+
+        $balanceKobo = (int) $invoice->balance_kobo;
+        if ($balanceKobo <= 0) {
+            return response()->json(['message' => 'This invoice has no outstanding balance.'], 422);
+        }
+
+        $business = $invoice->business;
+        $hasPaystack = ! empty($business?->paystack_secret_key);
+        $hasBachs = ! empty($business?->bachs_secret_key);
+        $requested = $data->provider ?? ($business?->preferred_payment_gateway ?: 'paystack');
+
+        $provider = match (true) {
+            $requested === 'bachs' && $hasBachs => 'bachs',
+            $requested === 'paystack' && $hasPaystack => 'paystack',
+            $hasPaystack => 'paystack',
+            $hasBachs => 'bachs',
+            default => null,
+        };
+
+        if ($provider === null) {
+            return response()->json([
+                'message' => 'This business has not connected a Paystack or Bachs payment gateway yet.',
+            ], 422);
+        }
+
+        $payerEmail = trim((string) ($data->email ?? $invoice->customer?->email ?? $business?->email ?? ''));
+        if (! filter_var($payerEmail, FILTER_VALIDATE_EMAIL)) {
+            return response()->json([
+                'message' => 'Please enter a valid email address to continue to checkout.',
+            ], 422);
+        }
+
+        $frontendBase = SecurityHelpers::resolveTrustedFrontendUrl();
+        $callbackUrl = "{$frontendBase}/i/{$invoice->public_token}";
+        $reference = 'INV-'.strtoupper(Str::random(10)).'-'.$invoice->id;
+        $secrets = [
+            (string) $business->paystack_secret_key,
+            (string) $business->bachs_secret_key,
+        ];
+
+        try {
+            if ($provider === 'bachs') {
+                $init = $this->bachs->initializeCheckout([
+                    'secret_key' => (string) $business->bachs_secret_key,
+                    'reference' => $reference,
+                    'email' => $payerEmail,
+                    'customer_name' => $invoice->customer?->company_name ?: ($invoice->customer?->name ?? 'Customer'),
+                    'amount_kobo' => $balanceKobo,
+                    'currency' => $business->currency ?: 'NGN',
+                    'callback_url' => $callbackUrl,
+                    'cancel_url' => $callbackUrl,
+                    'metadata' => [
+                        'purpose' => 'invoice_payment',
+                        'invoice_uuid' => $invoice->uuid,
+                        'invoice_token' => $invoice->public_token,
+                        'invoice_number' => $invoice->invoice_number,
+                        'business_id' => $business->id,
+                        'business_uuid' => $business->uuid,
+                    ],
+                ]);
+                $authUrl = $init['authorization_url'];
+            } else {
+                $resp = $this->paystack->initializeTransaction([
+                    'email' => $payerEmail,
+                    'amount' => $balanceKobo,
+                    'reference' => $reference,
+                    'callback_url' => $callbackUrl,
+                    'metadata' => [
+                        'purpose' => 'invoice_payment',
+                        'invoice_uuid' => $invoice->uuid,
+                        'invoice_token' => $invoice->public_token,
+                        'invoice_number' => $invoice->invoice_number,
+                        'business_id' => $business->id,
+                        'business_uuid' => $business->uuid,
+                    ],
+                ], (string) $business->paystack_secret_key);
+                $authUrl = (string) ($resp['authorization_url'] ?? '');
+            }
+        } catch (RuntimeException $e) {
+            return response()->json([
+                'message' => SecurityHelpers::redactSecrets($e->getMessage(), $secrets),
+            ], 502);
+        }
+
+        return response()->json([
+            'provider' => $provider,
+            'reference' => $reference,
+            'authorization_url' => $authUrl,
+        ], 201);
     }
 }

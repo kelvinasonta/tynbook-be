@@ -1,6 +1,3 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use Modules\Inventory\Http\Controllers\InventoryController;
-
-Route::resource('inventories', InventoryController::class)->names('inventory');
+// Inventory API routes are registered in Modules/Inventory/routes/api.php.

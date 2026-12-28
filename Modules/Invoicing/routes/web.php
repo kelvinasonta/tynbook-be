@@ -1,6 +1,3 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use Modules\Invoicing\Http\Controllers\InvoicingController;
-
-Route::resource('invoicings', InvoicingController::class)->names('invoicing');
+// Invoicing API routes are registered in Modules/Invoicing/routes/api.php.
