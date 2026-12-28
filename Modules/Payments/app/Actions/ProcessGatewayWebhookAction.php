@@ -34,16 +34,21 @@ class ProcessGatewayWebhookAction
         string $payerName,
         ?Invoice $matchedInvoice = null,
         bool $allowSubscription = true,
+        string $currency = 'NGN',
     ): JsonResponse {
+        $currency = strtoupper(trim($currency ?: 'NGN'));
         if ($amountKobo <= 0) {
             return response()->json(['message' => 'Invalid payment amount.'], 422);
         }
 
         if ($allowSubscription) {
-            $subResolution = DB::transaction(function () use ($reference, $amountKobo): array {
+            $subResolution = DB::transaction(function () use ($reference, $amountKobo, $currency): array {
                 $subPayment = SubscriptionPayment::where('reference', $reference)->lockForUpdate()->first();
                 if (! $subPayment) {
                     return ['status' => 'not_found'];
+                }
+                if ($currency !== 'NGN') {
+                    return ['status' => 'currency_mismatch'];
                 }
                 if ($subPayment->status === SubscriptionPayment::STATUS_CONFIRMED) {
                     return ['status' => 'already_processed'];
@@ -55,6 +60,9 @@ class ProcessGatewayWebhookAction
                 return ['status' => 'ready', 'payment' => $subPayment];
             });
 
+            if ($subResolution['status'] === 'currency_mismatch') {
+                return response()->json(['message' => 'Unsupported currency.'], 422);
+            }
             if ($subResolution['status'] === 'already_processed') {
                 return response()->json(['status' => 'already_processed']);
             }
@@ -81,10 +89,18 @@ class ProcessGatewayWebhookAction
             return response()->json(['status' => 'ignored', 'reason' => 'no_matching_record']);
         }
 
+        $expectedCurrency = strtoupper((string) ($invoice->business?->currency ?: 'NGN'));
+        if ($currency !== $expectedCurrency) {
+            return response()->json(['message' => 'Unsupported currency.'], 422);
+        }
+
         $outcome = DB::transaction(function () use ($invoice, $amountKobo, $provider, $reference, $payerName): array {
             $lockedInvoice = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
 
-            if (Payment::where('business_id', $lockedInvoice->business_id)->where('reference', $reference)->exists()) {
+            if (Payment::where('business_id', $lockedInvoice->business_id)
+                ->where('reference', $reference)
+                ->where('status', Payment::STATUS_CONFIRMED)
+                ->exists()) {
                 return ['status' => 'already_processed'];
             }
 

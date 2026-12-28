@@ -180,7 +180,14 @@ class PaystackService
             $nextPaymentRaw = $paystackData['next_payment_date']
                 ?? $paystackData['subscription']['next_payment_date']
                 ?? null;
-            $fallbackRenewal = $locked->billing_period === 'annual' ? now()->addYear() : now()->addMonth();
+            $existingRenewsAt = $business->owner?->plan_renews_at ?? $business->plan_renews_at;
+            $baseDate = ($locked->billing_period === 'annual'
+                && $business->plan === $locked->plan
+                && $existingRenewsAt !== null
+                && $existingRenewsAt->gt(now()))
+                ? $existingRenewsAt->copy()
+                : now();
+            $fallbackRenewal = $locked->billing_period === 'annual' ? $baseDate->addYear() : now()->addMonth();
             $renewsAt = $this->parsePaystackDate($nextPaymentRaw) ?? $fallbackRenewal;
 
             $stateAttributes = [
@@ -270,7 +277,7 @@ class PaystackService
             }
 
             $attempts = ((int) $lockedBusiness->failed_payment_attempts) + 1;
-            $graceDays = max(1, (int) config('billing.grace_period_days', 5));
+            $graceDays = max(1, (int) config('billing.grace_period_days', 7));
             $graceEndsAt = $lockedBusiness->grace_ends_at ?? now()->addDays($graceDays);
 
             $graceExpired = now()->gt($graceEndsAt);
